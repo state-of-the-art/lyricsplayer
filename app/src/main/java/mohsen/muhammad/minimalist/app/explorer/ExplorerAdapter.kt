@@ -53,7 +53,8 @@ class ExplorerAdapter(
 
 			// text/icon color
 			var itemColor = itemView.context.getColor(R.color.mainForeground)
-			if (!file.isDirectory && !State.playlist.contains(file.absolutePath)) itemColor = itemView.context.getColor(R.color.explorerForegroundLight)
+			if (!file.isDirectory && !State.playlist.contains(file.absolutePath))
+				itemColor = itemView.context.getColor(R.color.explorerForegroundLight)
 			icon.setColorFilter(itemColor)
 			title.setTextColor(itemColor)
 

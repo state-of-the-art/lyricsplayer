@@ -33,7 +33,6 @@ class ExplorerManager(
 		get() = recyclerViewExplorer.adapter as ExplorerAdapter
 
 	fun initialize() {
-
 		EventBus.subscribe(this)
 
 		val currentDirectory = State.currentDirectory
@@ -63,7 +62,8 @@ class ExplorerManager(
 		} else { // track item clicks
 
 			// check if select mode is active
-			if (State.isSelectModeActive) onMultiSelectionChange(data)
+			if (State.isSelectModeActive)
+				onMultiSelectionChange(data)
 			else {
 				EventBus.send(SystemEvent(EventSource.EXPLORER, EventType.PLAY_ITEM, data.absolutePath))
 				onSelectionChange(data.absolutePath)

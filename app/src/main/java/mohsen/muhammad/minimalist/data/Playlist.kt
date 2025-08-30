@@ -1,10 +1,14 @@
 package mohsen.muhammad.minimalist.data
 
 import android.content.SharedPreferences
+import mohsen.muhammad.minimalist.core.evt.EventBus
 import mohsen.muhammad.minimalist.core.ext.put
 import mohsen.muhammad.minimalist.data.files.FileCache
+import java.io.File
 import java.util.Collections
 import java.util.concurrent.ThreadLocalRandom
+import android.util.Log
+import mohsen.muhammad.minimalist.app.player.PlaybackManager
 
 /**
  * Created by muhammad.mohsen on 11/3/2018.
@@ -30,8 +34,7 @@ class Playlist(private val preferences: SharedPreferences) {
 
 	fun updateItems(trackPath: String) {
 		val tracks = FileCache.getMediaPathsByPath(trackPath)
-		val start = tracks.indexOf(trackPath)
-		Collections.rotate(tracks, -start) // start where the user clicked
+		index = tracks.indexOf(trackPath)
 
 		updateItems(tracks)
 	}
@@ -70,14 +73,86 @@ class Playlist(private val preferences: SharedPreferences) {
 
 			// then the repeat stuff
 			repeat == RepeatMode.REPEAT_ONE -> return tracks.getOrNull(index) // if the index was out-of-bounds, return null
-			repeat == RepeatMode.ACTIVE -> index = (index + 1) % tracks.size
-			repeat == RepeatMode.INACTIVE -> {
+			repeat == RepeatMode.ACTIVE -> {
+				Log.d("RecursiveNextTrack", "Repeat active: $index")
 				index = (index + 1) % tracks.size
-				if (index == 0 && onComplete) return null // at the end of the playlist
+				return tracks.getOrNull(index)
+			}
+			repeat == RepeatMode.INACTIVE -> {
+				Log.d("RecursiveNextTrack", "Repeat inactive: $index")
+				index = (index + 1) % tracks.size
+				if (index == 0) {
+					// It played the whole folder, so looking for the next one
+					val trackFile = getNextRecursiveTrack(State.currentDirectory)
+					if (trackFile != null) {
+						// Updating player & playlist with the new directory
+						EventBus.send(
+							SystemEvent(
+								EventSource.EXPLORER,
+								EventType.PLAY_ITEM,
+								trackFile.absolutePath
+							)
+						)
+					} else {
+						Log.e("getNextTrack", "Unable to find next track to play")
+					}
+					return trackFile?.absolutePath
+				}
 			}
 		}
 
 		return tracks.getOrNull(index)
+	}
+
+	private fun lookUpTrackInDir(dir: File): File? {
+		val items = FileCache.getExplorerFilesByDirectory(dir)
+		for (i in items) {
+			if ( i.isDirectory ) {
+				val track = lookUpTrackInDir(i)
+				if (track != null) {
+					return track
+				}
+			} else {
+				return i
+			}
+		}
+		return null
+	}
+
+	private fun getNextRecursiveTrack(dir: File): File? {
+		var currentDir = dir
+		// Locating the next directory
+		while ( currentDir.absolutePath != "/storage/emulated/0/Music" ) {
+			// TODO: Do something when the list ended and we need to start from the beginning
+			val parentDir = currentDir.parentFile ?: break
+			val items = parentDir.let { FileCache.getExplorerFilesByDirectory(it) }
+
+			// Finding the current directory in items list as a starting point
+			var foundCurrentDir = false
+			for (i in items) {
+				Log.d("RecursiveNextTrack", "Looking file: " + i.path)
+				if (!foundCurrentDir) {
+					if (currentDir.name == i.name) {
+						// We found the current dir - now we can find next one
+						foundCurrentDir = true
+					}
+					continue
+				}
+
+				// Looking for the next in line
+				val track = lookUpTrackInDir(i)
+				if (track != null) {
+					return track
+				}
+			}
+			if (!foundCurrentDir) {
+				// The current dir was not found - maybe was removed?
+				Log.w("RecursiveNextTrack", "Unable to find the current dir: " + currentDir.name + " in " + parentDir.absolutePath)
+			}
+			// No luck with current leaf - going deeper
+			currentDir = parentDir
+		}
+		return null // No next track found
 	}
 
 	fun getTrackByIndex(index: Int): String? {
