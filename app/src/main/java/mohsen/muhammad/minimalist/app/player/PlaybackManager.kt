@@ -172,6 +172,10 @@ class PlaybackManager :
 		player.playPause(play)
 		sendAudioEffectControl(play)
 		sendSeekUpdates(play)
+		
+		// Send events for lyrics integration
+		val eventType = if (play) EventType.PLAY else EventType.PAUSE
+		EventBus.send(SystemEvent(EVENT_SOURCE, eventType))
 	}
 
 	private fun updatePlaybackSpeed(speed: Float = 1F) {
@@ -344,6 +348,12 @@ class PlaybackManager :
 
 		val isPlaying: Boolean
 			get() = instance?.player.isPlayingSafe
+
+		fun getCurrentPosition(): Int = instance?.player?.currentPositionSafe ?: 0
+
+		fun seekTo(position: Int) {
+			instance?.updateSeek(position)
+		}
 
 		private fun registerSelf(i: PlaybackManager) {
 			instance = i

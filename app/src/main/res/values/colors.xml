@@ -8,6 +8,8 @@
 
 	<color name="mainBackground">#FFF0F0F0</color>
 	<color name="mainForeground">#333</color>
+	<color name="mainForegroundLrc">#000</color>
+
 
 	<color name="explorerForegroundLight">#666</color> <!-- used for explorer text -->
 	<color name="explorerSelection">#BBB</color>

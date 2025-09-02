@@ -49,4 +49,7 @@
 	<string name="playbackSpeed">Playback Speed</string>
 	<string name="playbackSpeedValue" translatable="false">%1$.2fx</string>
 
+	<!-- Lyrics strings -->
+	<string name="no_lyrics_found">No lyrics found</string>
+
 </resources>

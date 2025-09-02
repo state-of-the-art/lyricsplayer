@@ -3,6 +3,7 @@
 
 	<color name="mainBackground">#000</color>
 	<color name="mainForeground">#DDD</color>
+	<color name="mainForegroundLrc">#FFF</color>
 
 	<color name="explorerForegroundLight">#555</color>
 	<color name="explorerSelection">#222</color>

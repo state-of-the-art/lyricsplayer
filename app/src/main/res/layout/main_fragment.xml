@@ -8,19 +8,15 @@
 	android:background="@drawable/background_app"
 	>
 
-	<!-- Explorer -->
-	<androidx.recyclerview.widget.RecyclerView
-		android:id="@+id/recyclerViewExplorer"
+	<!-- ViewPager2 for Explorer and Lyrics -->
+	<androidx.viewpager2.widget.ViewPager2
+		android:id="@+id/viewPagerExplorerLyrics"
 		android:layout_width="match_parent"
 		android:layout_height="match_parent"
 		android:layout_marginBottom="64dp"
+		android:clipToPadding="false"
 		android:paddingTop="80dp"
 		android:paddingBottom="92dp"
-		android:clipToPadding="false"
-		android:scrollbars="vertical"
-		app:layoutManager="androidx.recyclerview.widget.LinearLayoutManager"
-		style="@style/scrollbarStyle"
-		tools:listitem="@layout/explorer_item"
 		/>
 
 	<!-- Breadcrumb bar -->

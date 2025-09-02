@@ -13,7 +13,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.Fragment
 import mohsen.muhammad.minimalist.app.appbar.AppBarManager
-import mohsen.muhammad.minimalist.app.explorer.ExplorerManager
+
+import mohsen.muhammad.minimalist.app.lyrics.LyricsManager
 import mohsen.muhammad.minimalist.app.player.PlaybackManager
 import mohsen.muhammad.minimalist.app.player.PlayerControlsManager2
 import mohsen.muhammad.minimalist.app.settings.SettingsManager
@@ -78,10 +79,6 @@ class MainFragment : Fragment() {
 				val appBarManager = AppBarManager(binding)
 				appBarManager.initialize()
 
-				// explorer
-				val explorerManager = ExplorerManager(binding.recyclerViewExplorer)
-				explorerManager.initialize()
-
 				// controls
 				val playerControlsManager = PlayerControlsManager2(binding)
 				playerControlsManager.initialize()
@@ -89,6 +86,10 @@ class MainFragment : Fragment() {
 				// settings
 				val settingsManager = SettingsManager(binding)
 				settingsManager.initialize()
+
+				// lyrics
+				val lyricsManager = LyricsManager(binding)
+				lyricsManager.initialize()
 
 				// service
 				val playerIntent = Intent(requireActivity(), PlaybackManager::class.java)
