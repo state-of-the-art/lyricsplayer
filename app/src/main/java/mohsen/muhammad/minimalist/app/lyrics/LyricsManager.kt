@@ -21,7 +21,8 @@ class LyricsManager(
     private var lrcView: LrcView? = null
     private var noLyricsFoundView: TextView? = null
     private var adapter: ExplorerLyricsAdapter? = null
-    
+    private var lyricsSettings: LyricsSettings? = null
+
     private var lyricsType = LyricsType.NONE
     private var isTrackPlaying = false
     
@@ -32,6 +33,8 @@ class LyricsManager(
     
     fun initialize() {
         EventBus.subscribe(this)
+        // Initialize settings with the application context
+        lyricsSettings = LyricsSettings(binding.root.context.applicationContext)
         setupViewPager()
     }
     
@@ -167,6 +170,11 @@ class LyricsManager(
     // Method called by adapter to load lyrics into the LrcView
     fun loadLyricsIntoView(lrcView: LrcView) {
         this.lrcView = lrcView
+        // Apply settings to the LrcView
+        lyricsSettings?.let { settings ->
+            lrcView.setLyricsSettings(settings)
+        }
+
         if (lyricsType == LyricsType.SYNCED_LYRICS) {
             val trackPath = State.Track.path
             val title = State.Track.title
@@ -220,4 +228,9 @@ class LyricsManager(
         }
         viewPager?.setCurrentItem(targetPage, true)
     }
+
+    /**
+     * Get the lyrics settings for configuration
+     */
+    fun getLyricsSettings(): LyricsSettings? = lyricsSettings
 }

@@ -69,6 +69,7 @@ class LrcView @JvmOverloads constructor(
     private var isFling = false
     private var textGravity = 0
     private var currentPlayTime = 0L
+    private var lyricsSettings: LyricsSettings? = null
 
     private val hideTimelineRunnable = Runnable {
         if (hasLrc() && isShowTimeline) {
@@ -297,6 +298,11 @@ class LrcView @JvmOverloads constructor(
         }
     }
 
+    fun setLyricsSettings(settings: LyricsSettings) {
+        this.lyricsSettings = settings
+        postInvalidate()
+    }
+
     fun setLabel(label: String) {
         runOnUi {
             defaultLabel = label
@@ -397,10 +403,74 @@ class LrcView @JvmOverloads constructor(
 
     private fun drawLrcEntry(canvas: Canvas, entry: LrcEntry, index: Int, y: Float) {
         lrcPaint.textSize = normalTextSize
-        lrcPaint.color = if (index <= currentLine) currentTextColor else normalTextColor
-        
-        entry.getStaticLayout()?.let { staticLayout ->
-            drawText(canvas, staticLayout, y)
+
+        // Handle EnhancedLrcEntry with party colors and word highlighting
+        if (entry is EnhancedLrcEntry) {
+            drawEnhancedLrcEntry(canvas, entry, index, y)
+        } else {
+            // Handle regular LrcEntry
+            lrcPaint.color = if (index <= currentLine) currentTextColor else normalTextColor
+
+            entry.getStaticLayout()?.let { staticLayout ->
+                drawText(canvas, staticLayout, y)
+            }
+        }
+    }
+
+    private fun drawEnhancedLrcEntry(canvas: Canvas, entry: EnhancedLrcEntry, index: Int, y: Float) {
+        val isCurrentLine = index == currentLine
+        val settings = lyricsSettings
+        val usePartyColors = settings?.partyColorsEnabled ?: true
+        val partyColor = entry.getPartyColor()
+
+        // Use party color if available and enabled, otherwise use default colors
+        val textColor = if (usePartyColors && partyColor != 0xFFFFFFFF.toInt()) {
+            if (isCurrentLine) partyColor else partyColor and 0x7FFFFFFF // Make non-current lines semi-transparent
+        } else {
+            if (isCurrentLine) currentTextColor else normalTextColor
+        }
+
+        lrcPaint.color = textColor
+
+        if (entry.hasWordTiming() && (settings?.wordHighlightingEnabled ?: true)) {
+            // Draw word-level highlighting
+            drawWordLevelHighlighting(canvas, entry, index, y, textColor)
+        } else {
+            // Draw regular text with party color
+            entry.getStaticLayout()?.let { staticLayout ->
+                drawText(canvas, staticLayout, y)
+            }
+        }
+    }
+
+    private fun drawWordLevelHighlighting(canvas: Canvas, entry: EnhancedLrcEntry, index: Int, y: Float, textColor: Int) {
+        val isCurrentLine = index == currentLine
+        val settings = lyricsSettings
+
+        if (isCurrentLine && entry.hasWordTiming()) {
+            // Create highlight paint for word highlighting
+            val highlightPaint = Paint().apply {
+                color = currentTextColor
+                alpha = settings?.getHighlightAlpha() ?: 100
+                style = Paint.Style.FILL
+            }
+
+            // Draw word highlighting with configurable animation
+            val animateFill = settings?.wordHighlightAnimationEnabled ?: true
+            entry.drawWordHighlighting(
+                canvas = canvas,
+                currentTime = currentPlayTime,
+                baseX = lrcPadding,
+                baseY = y,
+                highlightPaint = highlightPaint,
+                textPaint = lrcPaint,
+                animateFill = animateFill
+            )
+        } else {
+            // Draw regular text for non-current lines or lines without word timing
+            entry.getStaticLayout()?.let { staticLayout ->
+                drawText(canvas, staticLayout, y)
+            }
         }
     }
     
