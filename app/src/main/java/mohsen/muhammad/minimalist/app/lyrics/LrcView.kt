@@ -447,7 +447,8 @@ class LrcView @JvmOverloads constructor(
         val isCurrentLine = index == currentLine
         val settings = lyricsSettings
 
-        if (isCurrentLine && entry.hasWordTiming()) {
+        // Use word highlighting for current line if word timing is available
+        if (isCurrentLine && entry.hasWordTiming() && (settings?.wordHighlightingEnabled ?: true)) {
             // Create highlight paint for word highlighting
             val highlightPaint = Paint().apply {
                 color = currentTextColor
@@ -467,7 +468,7 @@ class LrcView @JvmOverloads constructor(
                 animateFill = animateFill
             )
         } else {
-            // Draw regular text for non-current lines or lines without word timing
+            // Draw regular text for non-current lines or when word highlighting is disabled
             entry.getStaticLayout()?.let { staticLayout ->
                 drawText(canvas, staticLayout, y)
             }

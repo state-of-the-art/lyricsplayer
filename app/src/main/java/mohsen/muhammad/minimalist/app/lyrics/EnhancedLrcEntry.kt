@@ -161,56 +161,81 @@ class EnhancedLrcEntry(
         textPaint: TextPaint,
         animateFill: Boolean = true
     ) {
-        if (words.isNullOrEmpty() || wordLayouts.isEmpty()) {
-            // Fallback to regular text rendering
-            val cleanText = text.replace(Regex("<[^>]+>"), "").trim()
+        // Get clean text without timing markup
+        val cleanText = text.replace(Regex("<[^>]+>"), "").trim()
+
+        if (words.isNullOrEmpty()) {
+            // No word timing, draw regular text
             canvas.drawText(cleanText, baseX, baseY, textPaint)
             return
         }
 
-        // Draw all words
-        for (i in wordLayouts.indices) {
-            val layout = wordLayouts[i]
-            val word = layout.word
+        // First, draw the full text line in normal color
+        canvas.drawText(cleanText, baseX, baseY, textPaint)
 
-            // Update Y position based on baseY
-            val wordY = baseY
+        // Then draw highlights for active words
+        // Find the actual positions of words in the clean text
+        var searchStart = 0
 
-            // Check if this word should be highlighted
-            val isCurrentWord = currentTime >= word.startTime && currentTime <= word.endTime
+        for (i in words.indices) {
+            val word = words[i]
 
-            if (isCurrentWord) {
-                val progress = getWordProgress(currentTime, i)
+            // Find the word in the clean text starting from searchStart
+            val wordIndex = cleanText.indexOf(word.text, searchStart)
 
-                if (animateFill && progress > 0) {
-                    // Animate fill from left to right
-                    val fillWidth = layout.width * progress
-                    val fillRect = RectF(
-                        baseX + layout.x,
-                        wordY - layout.height + textPaint.fontMetrics.ascent,
-                        baseX + layout.x + fillWidth,
-                        wordY + textPaint.fontMetrics.descent
-                    )
-                    canvas.drawRect(fillRect, highlightPaint)
-                } else if (!animateFill) {
-                    // Simple highlight for the entire word
-                    val wordRect = RectF(
-                        baseX + layout.x,
-                        wordY - layout.height + textPaint.fontMetrics.ascent,
-                        baseX + layout.x + layout.width,
-                        wordY + textPaint.fontMetrics.descent
-                    )
-                    canvas.drawRect(wordRect, highlightPaint)
-                }
+            if (wordIndex == -1) {
+                // Word not found, skip to next word
+                searchStart += word.text.length + 1
+                continue
             }
 
-            // Draw the word text
-            canvas.drawText(
-                word.text,
-                baseX + layout.x,
-                wordY,
-                textPaint
-            )
+            // Measure the text up to this word to get its position
+            val textBeforeWord = cleanText.substring(0, wordIndex)
+            val wordWidth = textPaint.measureText(word.text)
+
+            // Get position of this word
+            val wordStartX = baseX + textPaint.measureText(textBeforeWord)
+
+            // Check if this word should be highlighted (current or already sung)
+            val isActive = currentTime >= word.startTime
+
+            if (isActive) {
+                val wordRect = RectF(
+                    wordStartX,
+                    baseY + textPaint.fontMetrics.ascent,
+                    wordStartX + wordWidth,
+                    baseY + textPaint.fontMetrics.descent
+                )
+
+                if (currentTime <= word.endTime) {
+                    // Current word - apply progress-based highlighting
+                    val progress = getWordProgress(currentTime, i)
+
+                    if (animateFill && progress > 0) {
+                        // Animate fill from left to right
+                        val fillWidth = wordWidth * progress
+                        val fillRect = RectF(
+                            wordStartX,
+                            baseY + textPaint.fontMetrics.ascent,
+                            wordStartX + fillWidth,
+                            baseY + textPaint.fontMetrics.descent
+                        )
+                        canvas.drawRect(fillRect, highlightPaint)
+                    } else if (!animateFill) {
+                        // Simple highlight for the entire current word
+                        canvas.drawRect(wordRect, highlightPaint)
+                    }
+                } else {
+                    // Previously sung word - keep highlighted
+                    canvas.drawRect(wordRect, highlightPaint)
+                }
+
+                // Draw the word text in highlight color over the background
+                canvas.drawText(word.text, wordStartX, baseY, highlightPaint)
+            }
+
+            // Move search position past this word
+            searchStart = wordIndex + word.text.length
         }
     }
 

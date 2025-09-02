@@ -8,7 +8,7 @@ import android.text.TextPaint
  * Lyrics entry representing a single line with timestamp
  * Adapted from RetroMusicPlayer
  */
-class LrcEntry(private val time: Long, private val text: String) : LrcEntryBase {
+open class LrcEntry(private val time: Long, private val text: String) : LrcEntryBase {
     
     companion object {
         const val GRAVITY_CENTER = 0
@@ -31,7 +31,7 @@ class LrcEntry(private val time: Long, private val text: String) : LrcEntryBase 
     
     override fun getTime(): Long = time
     
-    fun getStaticLayout(): StaticLayout? = staticLayout
+    open fun getStaticLayout(): StaticLayout? = staticLayout
     
     override fun getHeight(): Int = staticLayout?.height ?: 0
     
