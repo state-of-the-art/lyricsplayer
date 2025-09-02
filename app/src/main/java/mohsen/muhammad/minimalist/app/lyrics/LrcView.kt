@@ -35,9 +35,13 @@ class LrcView @JvmOverloads constructor(
         private const val TIMELINE_KEEP_TIME = 4 * DateUtils.SECOND_IN_MILLIS
     }
 
-    private val lrcEntryList = mutableListOf<LrcEntry>()
+    private val lrcEntryList = mutableListOf<LrcEntryBase>()
     private val lrcPaint = TextPaint()
     private val timePaint = TextPaint()
+    private val waitPaint = TextPaint()
+    private val progressPaint = Paint()
+    private val progressBackgroundPaint = Paint()
+    private val countdownPaint = TextPaint()
     private var timeFontMetrics: Paint.FontMetrics? = null
     private var playDrawable: Drawable? = null
     private var dividerHeight = 0f
@@ -64,6 +68,7 @@ class LrcView @JvmOverloads constructor(
     private var isTouching = false
     private var isFling = false
     private var textGravity = 0
+    private var currentPlayTime = 0L
 
     private val hideTimelineRunnable = Runnable {
         if (hasLrc() && isShowTimeline) {
@@ -117,7 +122,12 @@ class LrcView @JvmOverloads constructor(
                 val y = e.y - offset
                 val tappedLine = getTappedLine(y)
                 if (tappedLine >= 0 && tappedLine < lrcEntryList.size) {
-                    val tappedLineTime = lrcEntryList[tappedLine].getTime()
+                    val tappedEntry = lrcEntryList[tappedLine]
+                    val tappedLineTime = if (tappedEntry.isWaitEntry()) {
+                        (tappedEntry as WaitEntry).getEndTime() // Jump to end of wait
+                    } else {
+                        tappedEntry.getTime()
+                    }
                     if (onPlayClickListener?.onPlayClick(tappedLineTime) == true) {
                         isShowTimeline = false
                         removeCallbacks(hideTimelineRunnable)
@@ -226,6 +236,27 @@ class LrcView @JvmOverloads constructor(
         timePaint.strokeWidth = timelineHeight
         timePaint.strokeCap = Paint.Cap.ROUND
         timeFontMetrics = timePaint.fontMetrics
+        
+        // Setup wait indicator paints
+        waitPaint.isAntiAlias = true
+        waitPaint.textSize = normalTextSize * 0.8f
+        waitPaint.textAlign = Paint.Align.CENTER
+        waitPaint.color = normalTextColor
+        
+        progressPaint.isAntiAlias = true
+        progressPaint.color = currentTextColor
+        progressPaint.style = Paint.Style.FILL
+        
+        progressBackgroundPaint.isAntiAlias = true
+        progressBackgroundPaint.color = normalTextColor
+        progressBackgroundPaint.alpha = 60 // 25% opacity
+        progressBackgroundPaint.style = Paint.Style.FILL
+        
+        countdownPaint.isAntiAlias = true
+        countdownPaint.textSize = normalTextSize * 1.2f
+        countdownPaint.textAlign = Paint.Align.CENTER
+        countdownPaint.color = currentTextColor
+        countdownPaint.typeface = android.graphics.Typeface.DEFAULT_BOLD
 
         gestureDetector = GestureDetector(context, simpleOnGestureListener)
         try {
@@ -281,12 +312,12 @@ class LrcView @JvmOverloads constructor(
             setFlag(flag)
 
             @Suppress("DEPRECATION")
-            object : AsyncTask<File, Int, List<LrcEntry>?>() {
-                override fun doInBackground(vararg params: File): List<LrcEntry>? {
+            object : AsyncTask<File, Int, List<LrcEntryBase>?>() {
+                override fun doInBackground(vararg params: File): List<LrcEntryBase>? {
                     return LrcUtils.parseLrc(params[0])
                 }
 
-                override fun onPostExecute(lrcEntries: List<LrcEntry>?) {
+                override fun onPostExecute(lrcEntries: List<LrcEntryBase>?) {
                     if (getFlag() == flag) {
                         onLrcLoaded(lrcEntries)
                         setFlag(null)
@@ -300,6 +331,7 @@ class LrcView @JvmOverloads constructor(
 
     fun updateTime(time: Long) {
         runOnUi {
+            currentPlayTime = time
             if (!hasLrc()) {
                 return@runOnUi
             }
@@ -312,6 +344,9 @@ class LrcView @JvmOverloads constructor(
                 } else {
                     invalidate()
                 }
+            } else {
+                // Still need to invalidate for wait entry progress updates
+                invalidate()
             }
         }
     }
@@ -349,11 +384,90 @@ class LrcView @JvmOverloads constructor(
             if (i > 0) {
                 y += ((lrcEntryList[i - 1].getHeight() + lrcEntryList[i].getHeight()) shr 1) + dividerHeight
             }
-            lrcPaint.textSize = normalTextSize
-            lrcPaint.color = if (i <= currentLine) currentTextColor else normalTextColor
             
-            lrcEntryList[i].getStaticLayout()?.let { staticLayout ->
-                drawText(canvas, staticLayout, y)
+            val entry = lrcEntryList[i]
+            
+            if (entry.isWaitEntry()) {
+                drawWaitEntry(canvas, entry as WaitEntry, y)
+            } else {
+                drawLrcEntry(canvas, entry as LrcEntry, i, y)
+            }
+        }
+    }
+
+    private fun drawLrcEntry(canvas: Canvas, entry: LrcEntry, index: Int, y: Float) {
+        lrcPaint.textSize = normalTextSize
+        lrcPaint.color = if (index <= currentLine) currentTextColor else normalTextColor
+        
+        entry.getStaticLayout()?.let { staticLayout ->
+            drawText(canvas, staticLayout, y)
+        }
+    }
+    
+    private fun drawWaitEntry(canvas: Canvas, waitEntry: WaitEntry, y: Float) {
+        val isActive = waitEntry.isActive(currentPlayTime)
+        val progress = waitEntry.getProgress(currentPlayTime)
+        val remainingTime = waitEntry.getRemainingTime(currentPlayTime)
+        
+        // Draw wait text
+        waitPaint.color = if (isActive) currentTextColor else normalTextColor
+        waitEntry.getStaticLayout()?.let { staticLayout ->
+            drawText(canvas, staticLayout, y - 30) // Offset up for progress bar space
+        }
+        
+        if (isActive || progress > 0) {
+            // Progress bar dimensions
+            val progressBarWidth = getLrcWidth() - (lrcPadding * 2)
+            val progressBarHeight = 8f
+            val progressBarY = y + 10f
+            val progressBarLeft = lrcPadding
+            val progressBarRight = progressBarLeft + progressBarWidth
+            
+            // Draw progress bar background
+            canvas.drawRoundRect(
+                progressBarLeft,
+                progressBarY - progressBarHeight / 2,
+                progressBarRight,
+                progressBarY + progressBarHeight / 2,
+                progressBarHeight / 2,
+                progressBarHeight / 2,
+                progressBackgroundPaint
+            )
+            
+            // Draw progress bar fill
+            val fillWidth = progressBarWidth * progress
+            if (fillWidth > 0) {
+                canvas.drawRoundRect(
+                    progressBarLeft,
+                    progressBarY - progressBarHeight / 2,
+                    progressBarLeft + fillWidth,
+                    progressBarY + progressBarHeight / 2,
+                    progressBarHeight / 2,
+                    progressBarHeight / 2,
+                    progressPaint
+                )
+            }
+            
+            // Draw vertical end line
+            val endLineX = progressBarRight
+            canvas.drawLine(
+                endLineX,
+                progressBarY - progressBarHeight * 2,
+                endLineX,
+                progressBarY + progressBarHeight * 2,
+                progressPaint
+            )
+            
+            // Draw countdown if active
+            if (isActive && remainingTime > 0) {
+                val countdownText = LrcUtils.formatCountdown(remainingTime)
+                val countdownY = y + 45f
+                canvas.drawText(
+                    countdownText,
+                    progressBarLeft + progressBarWidth / 2,
+                    countdownY,
+                    countdownPaint
+                )
             }
         }
     }
@@ -394,7 +508,7 @@ class LrcView @JvmOverloads constructor(
         super.onDetachedFromWindow()
     }
 
-    private fun onLrcLoaded(entryList: List<LrcEntry>?) {
+    private fun onLrcLoaded(entryList: List<LrcEntryBase>?) {
         if (!entryList.isNullOrEmpty()) {
             lrcEntryList.addAll(entryList)
         }

@@ -8,7 +8,7 @@ import android.text.TextPaint
  * Lyrics entry representing a single line with timestamp
  * Adapted from RetroMusicPlayer
  */
-class LrcEntry(private val time: Long, private val text: String) : Comparable<LrcEntry> {
+class LrcEntry(private val time: Long, private val text: String) : LrcEntryBase {
     
     companion object {
         const val GRAVITY_CENTER = 0
@@ -19,7 +19,7 @@ class LrcEntry(private val time: Long, private val text: String) : Comparable<Lr
     private var staticLayout: StaticLayout? = null
     private var offset = Float.MIN_VALUE
     
-    fun init(paint: TextPaint, width: Int, gravity: Int) {
+    override fun init(paint: TextPaint, width: Int, gravity: Int) {
         val align = when (gravity) {
             GRAVITY_LEFT -> Layout.Alignment.ALIGN_NORMAL
             GRAVITY_RIGHT -> Layout.Alignment.ALIGN_OPPOSITE
@@ -29,23 +29,23 @@ class LrcEntry(private val time: Long, private val text: String) : Comparable<Lr
         offset = Float.MIN_VALUE
     }
     
-    fun getTime(): Long = time
+    override fun getTime(): Long = time
     
     fun getStaticLayout(): StaticLayout? = staticLayout
     
-    fun getHeight(): Int = staticLayout?.height ?: 0
+    override fun getHeight(): Int = staticLayout?.height ?: 0
     
-    fun getOffset(): Float = offset
+    override fun getOffset(): Float = offset
     
-    fun setOffset(offset: Float) {
+    override fun setOffset(offset: Float) {
         this.offset = offset
     }
+    
+    override fun isWaitEntry(): Boolean = false
     
     fun getText(): String = text
     
     private fun getShowText(): String = text
     
-    override fun compareTo(other: LrcEntry): Int {
-        return (time - other.getTime()).toInt()
-    }
+    // compareTo is inherited from LrcEntryBase
 }

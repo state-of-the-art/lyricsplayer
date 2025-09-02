@@ -22,12 +22,12 @@ object LrcUtils {
     /**
      * Parse lyrics from file
      */
-    fun parseLrc(lrcFile: File?): List<LrcEntry>? {
+    fun parseLrc(lrcFile: File?): List<LrcEntryBase>? {
         if (lrcFile == null || !lrcFile.exists()) {
             return null
         }
         
-        val entryList = mutableListOf<LrcEntry>()
+        val lrcEntryList = mutableListOf<LrcEntry>()
         try {
             val br = BufferedReader(
                 InputStreamReader(FileInputStream(lrcFile), StandardCharsets.UTF_8)
@@ -36,7 +36,7 @@ object LrcUtils {
             while (br.readLine().also { line = it } != null) {
                 val list = parseLine(line!!)
                 if (!list.isNullOrEmpty()) {
-                    entryList.addAll(list)
+                    lrcEntryList.addAll(list)
                 }
             }
             br.close()
@@ -44,14 +44,14 @@ object LrcUtils {
             e.printStackTrace()
         }
         
-        entryList.sort()
-        return entryList
+        lrcEntryList.sort()
+        return addWaitEntries(lrcEntryList)
     }
     
     /**
      * Parse lyrics from text string
      */
-    fun parseLrc(lrcText: String?): List<LrcEntry>? {
+    fun parseLrc(lrcText: String?): List<LrcEntryBase>? {
         if (TextUtils.isEmpty(lrcText)) {
             return null
         }
@@ -61,17 +61,17 @@ object LrcUtils {
             text = text.replace("\uFEFF", "")
         }
         
-        val entryList = mutableListOf<LrcEntry>()
+        val lrcEntryList = mutableListOf<LrcEntry>()
         val array = text.split("\n")
         for (line in array) {
             val list = parseLine(line)
             if (!list.isNullOrEmpty()) {
-                entryList.addAll(list)
+                lrcEntryList.addAll(list)
             }
         }
         
-        entryList.sort()
-        return entryList
+        lrcEntryList.sort()
+        return addWaitEntries(lrcEntryList)
     }
     
     /**
@@ -111,6 +111,65 @@ object LrcUtils {
     }
     
     /**
+     * Add wait entries for long pauses and intro
+     */
+    private fun addWaitEntries(lrcEntries: List<LrcEntry>): List<LrcEntryBase> {
+        if (lrcEntries.isEmpty()) {
+            return emptyList()
+        }
+        
+        val result = mutableListOf<LrcEntryBase>()
+        
+        // Calculate pause statistics
+        val pauses = mutableListOf<Long>()
+        for (i in 1 until lrcEntries.size) {
+            val pause = lrcEntries[i].getTime() - lrcEntries[i - 1].getTime()
+            if (pause > 0) {
+                pauses.add(pause)
+            }
+        }
+        
+        // Calculate mean pause duration
+        val meanPause = if (pauses.isNotEmpty()) {
+            pauses.sum() / pauses.size
+        } else {
+            5000L // Default 5 seconds if no pauses found
+        }
+        
+        // Threshold for long pauses (5 times the mean, minimum 10 seconds)
+        val longPauseThreshold = maxOf(meanPause * 5, 10 * DateUtils.SECOND_IN_MILLIS)
+        
+        // Add intro wait entry if first lyrics starts after 5 seconds
+        val firstLyricsTime = lrcEntries.first().getTime()
+        if (firstLyricsTime > 5 * DateUtils.SECOND_IN_MILLIS) {
+            result.add(WaitEntry(0L, firstLyricsTime, WaitEntry.WaitReason.INTRO))
+        }
+        
+        // Add lyrics and wait entries for long pauses
+        for (i in lrcEntries.indices) {
+            result.add(lrcEntries[i])
+            
+            // Check if there's a long pause before the next lyrics
+            if (i < lrcEntries.size - 1) {
+                val currentTime = lrcEntries[i].getTime()
+                val nextTime = lrcEntries[i + 1].getTime()
+                val pause = nextTime - currentTime
+                
+                if (pause >= longPauseThreshold) {
+                    result.add(WaitEntry(
+                        currentTime + 1000L, // Start wait 1 second after current lyrics
+                        nextTime,
+                        WaitEntry.WaitReason.LONG_PAUSE
+                    ))
+                }
+            }
+        }
+        
+        result.sort()
+        return result
+    }
+    
+    /**
      * Format time as [mm:ss]
      */
     fun formatTime(milli: Long): String {
@@ -119,5 +178,13 @@ object LrcUtils {
         val mm = String.format(Locale.getDefault(), "%02d", m)
         val ss = String.format(Locale.getDefault(), "%02d", s)
         return "$mm:$ss"
+    }
+    
+    /**
+     * Format countdown time as seconds
+     */
+    fun formatCountdown(milli: Long): String {
+        val totalSeconds = (milli / 1000L).toInt()
+        return if (totalSeconds > 0) "$totalSeconds" else "0"
     }
 }
