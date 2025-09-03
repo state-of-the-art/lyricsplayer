@@ -3,6 +3,7 @@ package mohsen.muhammad.minimalist.app.lyrics
 import android.widget.TextView
 import androidx.viewpager2.widget.ViewPager2
 import mohsen.muhammad.minimalist.app.player.PlaybackManager
+import mohsen.muhammad.minimalist.core.Moirai
 import mohsen.muhammad.minimalist.core.evt.EventBus
 import mohsen.muhammad.minimalist.data.EventType
 import mohsen.muhammad.minimalist.data.State
@@ -47,6 +48,7 @@ class LyricsManager(
         // Set up adapter
         adapter = ExplorerLyricsAdapter().apply {
             setLyricsManager(this@LyricsManager)
+            viewPager?.let { setViewPager(it) }
             initialize() // Subscribe to EventBus
         }
         viewPager?.adapter = adapter
@@ -64,9 +66,24 @@ class LyricsManager(
                         stopLyricsUpdate()
                     }
                     ExplorerLyricsAdapter.LYRICS_PAGE -> {
+                        android.util.Log.d("LyricsManager", "Lyrics page selected, checking if update needed")
                         if (isTrackPlaying && lyricsType != LyricsType.NONE) {
+                            android.util.Log.d("LyricsManager", "Starting lyrics update from page callback")
                             startLyricsUpdate()
+                        } else {
+                            android.util.Log.d("LyricsManager", "Not starting lyrics update: isTrackPlaying=$isTrackPlaying, lyricsType=$lyricsType")
                         }
+                    }
+                }
+            }
+
+            override fun onPageScrollStateChanged(state: Int) {
+                super.onPageScrollStateChanged(state)
+                // Additional check when scrolling is complete
+                if (state == ViewPager2.SCROLL_STATE_IDLE && viewPager?.currentItem == ExplorerLyricsAdapter.LYRICS_PAGE) {
+                    android.util.Log.d("LyricsManager", "Page scroll idle on lyrics page, checking update")
+                    if (isTrackPlaying && lyricsType != LyricsType.NONE) {
+                        startLyricsUpdate()
                     }
                 }
             }
@@ -79,7 +96,7 @@ class LyricsManager(
         if (data is SystemEvent) {
             when (data.type) {
                 EventType.METADATA_UPDATE -> {
-                    android.util.Log.d("LyricsManager", "METADATA_UPDATE: isPlaying=${State.isPlaying}")
+                    android.util.Log.d("LyricsManager", "METADATA_UPDATE: isPlaying=${State.isPlaying}, trackPath=${State.Track.path}, title=${State.Track.title}")
                     if (State.isPlaying) {
                         isTrackPlaying = true
                         loadLyrics()
@@ -159,9 +176,21 @@ class LyricsManager(
     }
     
     private fun startLyricsUpdate() {
+        android.util.Log.d("LyricsManager", "startLyricsUpdate called, lyricsType=$lyricsType")
         if (lyricsType == LyricsType.SYNCED_LYRICS) {
+            android.util.Log.d("LyricsManager", "Starting lyrics position update loop")
             // Update lyrics with current playback position
             updateLyricsPosition()
+        } else {
+            android.util.Log.d("LyricsManager", "Not starting lyrics update: no synced lyrics available")
+        }
+    }
+
+    fun startLyricsUpdateIfNeeded() {
+        android.util.Log.d("LyricsManager", "startLyricsUpdateIfNeeded called")
+        if (isTrackPlaying && lyricsType != LyricsType.NONE && viewPager?.currentItem == ExplorerLyricsAdapter.LYRICS_PAGE) {
+            android.util.Log.d("LyricsManager", "Starting lyrics update loop")
+            startLyricsUpdate()
         }
     }
     
@@ -173,9 +202,11 @@ class LyricsManager(
         if (lyricsType == LyricsType.SYNCED_LYRICS && State.isPlaying) {
             val currentPosition = PlaybackManager.getCurrentPosition().toLong()
             lrcView?.updateTime(currentPosition)
-            
+
             // Schedule next update
             lrcView?.postDelayed({ updateLyricsPosition() }, 100)
+        } else {
+            android.util.Log.d("LyricsManager", "Stopping lyrics update: lyricsType=$lyricsType, isPlaying=${State.isPlaying}")
         }
     }
     

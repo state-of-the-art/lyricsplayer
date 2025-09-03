@@ -4,6 +4,7 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import androidx.recyclerview.widget.RecyclerView
+import androidx.viewpager2.widget.ViewPager2
 import mohsen.muhammad.minimalist.app.explorer.ExplorerAdapter
 import mohsen.muhammad.minimalist.app.player.PlaybackManager
 import mohsen.muhammad.minimalist.core.Moirai
@@ -34,16 +35,51 @@ class ExplorerLyricsAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>(), E
     private var hasLyrics = false
     private var lyricsManager: LyricsManager? = null
     private var explorerViewHolder: ExplorerViewHolder? = null
+    private var viewPager: ViewPager2? = null
     
     fun setHasLyrics(hasLyrics: Boolean) {
+        val hadLyricsBefore = this.hasLyrics
         this.hasLyrics = hasLyrics
+        android.util.Log.d("LyricsAdapter", "setHasLyrics: hasLyrics=$hasLyrics, hadLyricsBefore=$hadLyricsBefore")
         notifyItemChanged(LYRICS_PAGE)
+
+        // Automatically switch to lyrics page when lyrics become available
+        // Only switch if lyrics were not available before (to avoid unnecessary switches)
+        if (hasLyrics && !hadLyricsBefore) {
+            android.util.Log.d("LyricsAdapter", "Switching to lyrics page automatically")
+            // Switch immediately but ensure the view is properly updated
+            switchToLyricsPage()
+        }
     }
     
     fun setLyricsManager(manager: LyricsManager) {
         this.lyricsManager = manager
     }
-    
+
+    fun setViewPager(viewPager: ViewPager2) {
+        this.viewPager = viewPager
+    }
+
+    private fun switchToExplorerPage() {
+        viewPager?.setCurrentItem(EXPLORER_PAGE, true)
+    }
+
+    private fun switchToLyricsPage() {
+        // Only switch if not already on the lyrics page
+        if (viewPager?.currentItem != LYRICS_PAGE) {
+            android.util.Log.d("LyricsAdapter", "Switching to lyrics page via setCurrentItem")
+            viewPager?.setCurrentItem(LYRICS_PAGE, true)
+
+            // Manually trigger lyrics update after page switch
+            viewPager?.postDelayed({
+                if (viewPager?.currentItem == LYRICS_PAGE) {
+                    android.util.Log.d("LyricsAdapter", "Manually triggering lyrics update")
+                    lyricsManager?.startLyricsUpdateIfNeeded()
+                }
+            }, 100)
+        }
+    }
+
     fun initialize() {
         EventBus.subscribe(this)
     }
@@ -85,8 +121,18 @@ class ExplorerLyricsAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>(), E
         if (data is SystemEvent) {
             Moirai.MAIN.post {
                 when (data.type) {
-                    EventType.METADATA_UPDATE -> explorerViewHolder?.updateSelection(State.Track.path)
-                    EventType.DIR_CHANGE -> explorerViewHolder?.updateDirectory(State.currentDirectory)
+                    EventType.METADATA_UPDATE -> {
+                        explorerViewHolder?.updateSelection(State.Track.path)
+                        // If lyrics are available, switch to lyrics page
+                        if (hasLyrics) {
+                            switchToLyricsPage()
+                        }
+                    }
+                    EventType.DIR_CHANGE -> {
+                        explorerViewHolder?.updateDirectory(State.currentDirectory)
+                        // Always switch to explorer page when directory changes
+                        switchToExplorerPage()
+                    }
                     EventType.PLAY_SELECTED -> explorerViewHolder?.updateSelection(State.Track.path)
                     EventType.SELECT_MODE_INACTIVE -> {
                         explorerViewHolder?.clearFilter()
@@ -157,7 +203,7 @@ class ExplorerLyricsAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>(), E
             if (hasLyrics) {
                 binding.lyricsView.visibility = View.VISIBLE
                 binding.noLyricsFound.visibility = View.GONE
-                
+
                 // Set up LrcView
                 binding.lyricsView.apply {
                     setDraggable(true, object : LrcView.OnPlayClickListener {
@@ -167,7 +213,7 @@ class ExplorerLyricsAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>(), E
                         }
                     })
                 }
-                
+
                 // Load lyrics if manager is available
                 lyricsManager?.loadLyricsIntoView(binding.lyricsView)
             } else {

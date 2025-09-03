@@ -60,7 +60,6 @@ class AppBarManager(mainBinding: MainFragmentBinding) : EventBus.Subscriber, OnL
 
 		// back button listener
 		binding.buttonBack.setOnClickListener {
-
 			if (State.currentDirectory.absolutePath != ExplorerFile.ACTUAL_ROOT) {
 				val dir = State.currentDirectory.parentFile ?: return@setOnClickListener
 
@@ -128,7 +127,6 @@ class AppBarManager(mainBinding: MainFragmentBinding) : EventBus.Subscriber, OnL
 	// crumb click handler
 	override fun onListItemClick(data: File?, source: Int) {
 		if (data == null) return
-		if (data.absolutePath == State.currentDirectory.absolutePath) return // clicking the same directory should do nothing
 
 		State.currentDirectory = data
 		onDirectoryChange(data) // repopulate the recycler views
