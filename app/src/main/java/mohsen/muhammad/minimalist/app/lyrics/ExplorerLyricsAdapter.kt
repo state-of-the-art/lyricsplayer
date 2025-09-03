@@ -158,10 +158,8 @@ class ExplorerLyricsAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>(), E
                     
                     if (source == ItemType.DIRECTORY) {
                         // Handle directory navigation
-                        if (data.absolutePath != currentDirectory.absolutePath) {
-                            State.currentDirectory = data
-                            EventBus.send(SystemEvent(EventSource.EXPLORER, EventType.DIR_CHANGE))
-                        }
+                        State.currentDirectory = data
+                        EventBus.send(SystemEvent(EventSource.EXPLORER, EventType.DIR_CHANGE))
                     } else {
                         // Handle track selection
                         EventBus.send(SystemEvent(EventSource.EXPLORER, EventType.PLAY_ITEM, data.absolutePath))

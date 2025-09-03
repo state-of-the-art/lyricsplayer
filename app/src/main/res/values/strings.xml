@@ -48,6 +48,7 @@
 	<string name="noEqualizer">No equalizer found</string>
 	<string name="playbackSpeed">Playback Speed</string>
 	<string name="playbackSpeedValue" translatable="false">%1$.2fx</string>
+	<string name="musicDirectory">Music Directory</string>
 
 	<!-- Lyrics strings -->
 	<string name="no_lyrics_found">No lyrics found</string>

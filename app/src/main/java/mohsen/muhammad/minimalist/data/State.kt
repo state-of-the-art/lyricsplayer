@@ -87,6 +87,10 @@ object State {
 
 	var isSettingsSheetVisible = false
 
+	var musicDirectory: String
+		get() = sharedPreferences.getString(Key.MUSIC_DIRECTORY, "/storage/emulated/0/Music") ?: "/storage/emulated/0/Music"
+		set(value) = sharedPreferences.put(Key.MUSIC_DIRECTORY, value)
+
 	// current track state props
 	// because getting the metadata is expensive, they're obtained once and stored here
 	object Track {
@@ -151,6 +155,7 @@ object State {
 		const val PLAYBACK_SPEED = "PlaybackSpeed"
 		const val SLEEP_TIMER = "SleepTimer"
 		const val NIGHT_MODE = "NightMode"
+		const val MUSIC_DIRECTORY = "MusicDirectory"
 
 		const val REPEAT = "Repeat"
 		const val SHUFFLE = "Shuffle"

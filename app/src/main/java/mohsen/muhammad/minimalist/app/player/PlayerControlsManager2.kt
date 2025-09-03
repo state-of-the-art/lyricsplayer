@@ -56,11 +56,11 @@ class PlayerControlsManager2(mainBinding: MainFragmentBinding) : EventBus.Subscr
 		}
 
 		binding.buttonNext.setOnLongClickListener {
-			EventBus.send(SystemEvent(EventSource.CONTROLS, EventType.FF))
+			EventBus.send(SystemEvent(EventSource.CONTROLS, EventType.PLAY_NEXT_DIRECTORY))
 			return@setOnLongClickListener true
 		}
 		binding.buttonPrev.setOnLongClickListener {
-			EventBus.send(SystemEvent(EventSource.CONTROLS, EventType.RW))
+			EventBus.send(SystemEvent(EventSource.CONTROLS, EventType.PLAY_PREVIOUS_DIRECTORY))
 			return@setOnLongClickListener true
 		}
 

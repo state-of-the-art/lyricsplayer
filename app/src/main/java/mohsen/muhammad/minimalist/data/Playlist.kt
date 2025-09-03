@@ -56,7 +56,38 @@ class Playlist(private val preferences: SharedPreferences) {
 		when {
 			shuffle -> index = ThreadLocalRandom.current().nextInt(0, tracks.size) // first, check the shuffle state
 			index > 0 -> index-- // then, if we're not at the first track of the playlist, decrement by one!
-			else -> index = tracks.size - 1 // otherwise, rotate the index to the end of the list
+			else -> {
+				// At the beginning of the playlist
+				when (repeat) {
+					RepeatMode.REPEAT_ONE -> return tracks.getOrNull(index) // if the index was out-of-bounds, return null
+					RepeatMode.ACTIVE -> {
+						Log.d("RecursivePrevTrack", "Repeat active: $index")
+						index = tracks.size - 1
+						return tracks.getOrNull(index)
+					}
+					RepeatMode.INACTIVE -> {
+						Log.d("RecursivePrevTrack", "Repeat inactive: $index")
+						// It reached the beginning of the folder, so looking for the previous one
+						val trackFile = getPreviousRecursiveTrack(State.currentDirectory)
+						if (trackFile != null) {
+							// Updating player & playlist with the new directory
+							EventBus.send(
+								SystemEvent(
+									EventSource.EXPLORER,
+									EventType.PLAY_ITEM,
+									trackFile.absolutePath
+								)
+							)
+							return trackFile.absolutePath
+						} else {
+							Log.e("getPreviousTrack", "Unable to find previous track to play")
+							// If no previous track found, wrap to the end of current playlist
+							index = tracks.size - 1
+							return tracks.getOrNull(index)
+						}
+					}
+				}
+			}
 		}
 
 		return tracks.getOrNull(index)
@@ -104,11 +135,11 @@ class Playlist(private val preferences: SharedPreferences) {
 		return tracks.getOrNull(index)
 	}
 
-	private fun lookUpTrackInDir(dir: File): File? {
+	private fun lookUpFirstTrackInDir(dir: File): File? {
 		val items = FileCache.getExplorerFilesByDirectory(dir)
 		for (i in items) {
-			if ( i.isDirectory ) {
-				val track = lookUpTrackInDir(i)
+			if (i.isDirectory) {
+				val track = lookUpFirstTrackInDir(i)
 				if (track != null) {
 					return track
 				}
@@ -120,39 +151,101 @@ class Playlist(private val preferences: SharedPreferences) {
 	}
 
 	private fun getNextRecursiveTrack(dir: File): File? {
-		var currentDir = dir
-		// Locating the next directory
-		while ( currentDir.absolutePath != "/storage/emulated/0/Music" ) {
-			// TODO: Do something when the list ended and we need to start from the beginning
-			val parentDir = currentDir.parentFile ?: break
-			val items = parentDir.let { FileCache.getExplorerFilesByDirectory(it) }
+		Log.d("RecursiveNextTrack", "Looking for next track from directory: ${dir.absolutePath}")
+		
+		// Get all directories in depth-first order starting from music root
+		val allDirs = getAllDirectoriesInOrder(File(State.musicDirectory))
+		
+		// Find current directory index
+		val currentIndex = allDirs.indexOfFirst { it.absolutePath == dir.absolutePath }
+		if (currentIndex == -1) {
+			Log.w("RecursiveNextTrack", "Current directory not found in music directory tree")
+			// Fallback: start from beginning
+			return lookUpFirstTrackInDir(File(State.musicDirectory))
+		}
+		
+		// Look for next directory with tracks
+		for (i in (currentIndex + 1) until allDirs.size) {
+			val nextDir = allDirs[i]
+			val track = lookUpFirstTrackInDir(nextDir)
+			if (track != null) {
+				Log.d("RecursiveNextTrack", "Found next track: ${track.absolutePath}")
+				return track
+			}
+		}
+		
+		// If we've reached the end, wrap around to the beginning
+		Log.d("RecursiveNextTrack", "Reached end, wrapping to beginning")
+		return lookUpFirstTrackInDir(File(State.musicDirectory))
+	}
+	
+	private fun getAllDirectoriesInOrder(rootDir: File): List<File> {
+		val result = mutableListOf<File>()
+		collectDirectoriesDepthFirst(rootDir, result)
+		return result
+	}
+	
+	private fun collectDirectoriesDepthFirst(dir: File, result: MutableList<File>) {
+		if (!dir.exists() || !dir.isDirectory) return
+		
+		val items = FileCache.getExplorerFilesByDirectory(dir)
+		val directories = items.filter { it.isDirectory }
+		val hasFiles = items.any { !it.isDirectory }
+		
+		// First, recursively collect all subdirectories
+		for (subDir in directories) {
+			collectDirectoriesDepthFirst(subDir, result)
+		}
+		
+		// Then add current directory if it has files
+		if (hasFiles) {
+			result.add(dir)
+		}
+	}
 
-			// Finding the current directory in items list as a starting point
-			var foundCurrentDir = false
-			for (i in items) {
-				Log.d("RecursiveNextTrack", "Looking file: " + i.path)
-				if (!foundCurrentDir) {
-					if (currentDir.name == i.name) {
-						// We found the current dir - now we can find next one
-						foundCurrentDir = true
-					}
-					continue
-				}
+	private fun getPreviousRecursiveTrack(dir: File): File? {
+		Log.d("RecursivePrevTrack", "Looking for previous track from directory: ${dir.absolutePath}")
+		
+		// Get all directories in depth-first order starting from music root
+		val allDirs = getAllDirectoriesInOrder(File(State.musicDirectory))
+		
+		// Find current directory index
+		val currentIndex = allDirs.indexOfFirst { it.absolutePath == dir.absolutePath }
+		if (currentIndex == -1) {
+			Log.w("RecursivePrevTrack", "Current directory not found in music directory tree")
+			// Fallback: start from end
+			return lookUpLastTrackInDir(File(State.musicDirectory))
+		}
+		
+		// Look for previous directory with tracks (going backwards)
+		for (i in (currentIndex - 1) downTo 0) {
+			val prevDir = allDirs[i]
+			val track = lookUpLastTrackInDir(prevDir)
+			if (track != null) {
+				Log.d("RecursivePrevTrack", "Found previous track: ${track.absolutePath}")
+				return track
+			}
+		}
+		
+		// If we've reached the beginning, wrap around to the end
+		Log.d("RecursivePrevTrack", "Reached beginning, wrapping to end")
+		return lookUpLastTrackInDir(File(State.musicDirectory))
+	}
 
-				// Looking for the next in line
-				val track = lookUpTrackInDir(i)
+	private fun lookUpLastTrackInDir(dir: File): File? {
+		val items = FileCache.getExplorerFilesByDirectory(dir)
+		// Process in reverse order to find the last track
+		for (i in items.reversed()) {
+			if (i.isDirectory) {
+				val track = lookUpLastTrackInDir(i)
 				if (track != null) {
 					return track
 				}
+			} else {
+				return i
 			}
-			if (!foundCurrentDir) {
-				// The current dir was not found - maybe was removed?
-				Log.w("RecursiveNextTrack", "Unable to find the current dir: " + currentDir.name + " in " + parentDir.absolutePath)
-			}
-			// No luck with current leaf - going deeper
-			currentDir = parentDir
 		}
-		return null // No next track found
+		return null
 	}
 
 	fun getTrackByIndex(index: Int): String? {
@@ -172,6 +265,17 @@ class Playlist(private val preferences: SharedPreferences) {
 	}
 
 	fun isEmpty() = tracks.isEmpty()
+
+	// Helper functions for directory navigation
+	fun getNextDirectoryTrack(): String? {
+		val trackFile = getNextRecursiveTrack(State.currentDirectory)
+		return trackFile?.absolutePath
+	}
+
+	fun getPreviousDirectoryTrack(): String? {
+		val trackFile = getPreviousRecursiveTrack(State.currentDirectory)
+		return trackFile?.absolutePath
+	}
 
 	object RepeatMode {
 		const val INACTIVE = 0 // inactive

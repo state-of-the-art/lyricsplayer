@@ -25,6 +25,8 @@ object EventType {
     const val PLAY_NEXT = 1
     const val PLAY_PREVIOUS = 2
     const val PLAY_SELECTED = 3 // play the selected items (from breadcrumb bar)
+    const val PLAY_NEXT_DIRECTORY = 4 // navigate to next directory
+    const val PLAY_PREVIOUS_DIRECTORY = 5 // navigate to previous directory
 
     const val PLAY = 10
     const val PAUSE = 11

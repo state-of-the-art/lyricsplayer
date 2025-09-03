@@ -155,6 +155,11 @@ class SettingsManager(mainBinding: MainFragmentBinding) : EventBus.Subscriber {
 			startActivity(binding.context, browserIntent, null)
 		}
 
+		// music directory picker
+		binding.musicDirectoryBar.setOnClickListener {
+			showDirectoryPicker()
+		}
+
 		updateMetadata()
 	}
 
@@ -170,6 +175,7 @@ class SettingsManager(mainBinding: MainFragmentBinding) : EventBus.Subscriber {
 		binding.playbackSpeedText.text = binding.resources.getString(R.string.playbackSpeedValue, State.playbackSpeed)
 		binding.iconRepeat.setImageDrawable(repeatIcons[State.playlist.repeat])
 		binding.iconShuffle.setImageDrawable(if (State.playlist.shuffle) shuffleIcons[1] else shuffleIcons[0])
+		binding.musicDirectoryText.text = State.musicDirectory
 	}
 
 	private fun getButtonAnimationByIndex(buttonIndex: Int): Int {
@@ -213,6 +219,17 @@ class SettingsManager(mainBinding: MainFragmentBinding) : EventBus.Subscriber {
 		else SleepTimer.start(State.sleepTimer)
 
 		State.isSleepTimerActive = !isActive // update the tag
+	}
+
+	private fun showDirectoryPicker() {
+		val directoryPicker = DirectoryPickerDialog(
+			binding.context,
+			State.musicDirectory
+		) { selectedDirectory ->
+			State.musicDirectory = selectedDirectory
+			binding.musicDirectoryText.text = selectedDirectory
+		}
+		directoryPicker.show()
 	}
 	private fun formatTime(seconds: Int, withSeconds: Boolean = false): String {
 		fun pad(num: Int) = num.toString().padStart(2, '0')

@@ -529,6 +529,63 @@
 
 		</androidx.appcompat.widget.LinearLayoutCompat>
 
+		<!-- Music Directory -->
+		<mohsen.muhammad.minimalist.core.ExtendedFrameLayout
+			android:id="@+id/musicDirectoryBar"
+			android:layout_width="match_parent"
+			android:layout_height="64dp"
+			android:layout_marginStart="@dimen/spacingLarge"
+			android:layout_marginTop="@dimen/spacingLarge"
+			android:layout_marginEnd="@dimen/spacingLarge"
+			android:animateLayoutChanges="true"
+			android:clickable="true"
+			android:elevation="@dimen/elevationMedium"
+			app:cornerRadius="@dimen/cornerRadiusLarge"
+			app:fillColor="@color/alwaysBlack"
+			app:layout_constraintTop_toBottomOf="@id/shuffleRepeatBar"
+			>
+
+			<LinearLayout
+				android:layout_width="wrap_content"
+				android:layout_height="wrap_content"
+				android:layout_gravity="center|start"
+				android:layout_marginStart="@dimen/spacingLarge"
+				android:orientation="vertical"
+				>
+
+				<androidx.appcompat.widget.AppCompatTextView
+					android:layout_width="wrap_content"
+					android:layout_height="wrap_content"
+					android:text="@string/musicDirectory"
+					android:textColor="@color/alwaysWhite"
+					android:textSize="@dimen/textLarge"
+					/>
+
+				<androidx.appcompat.widget.AppCompatTextView
+					android:id="@+id/musicDirectoryText"
+					android:layout_width="wrap_content"
+					android:layout_height="wrap_content"
+					android:textColor="@color/alwaysOffWhite"
+					android:textSize="@dimen/textMedium"
+					android:maxLines="1"
+					android:ellipsize="end"
+					tools:text="/storage/emulated/0/Music"
+					/>
+
+			</LinearLayout>
+
+			<mohsen.muhammad.minimalist.core.ExtendedImageView
+				android:layout_width="@dimen/imageButtonContainerSize"
+				android:layout_height="@dimen/imageButtonContainerSize2"
+				android:layout_gravity="center|end"
+				android:contentDescription="@string/musicDirectory"
+				android:padding="@dimen/spacingMediumLarge"
+				android:src="@drawable/anim_root_back"
+				android:tint="@color/alwaysWhite"
+				/>
+
+		</mohsen.muhammad.minimalist.core.ExtendedFrameLayout>
+
 		<!-- Privacy Policy -->
 		<mohsen.muhammad.minimalist.core.ExtendedButton
 			android:id="@+id/buttonPrivacyPolicy"
@@ -539,9 +596,9 @@
 			android:textColor="@color/explorerForegroundLight"
 			android:textSize="@dimen/textMedium"
 			app:cornerRadius="@dimen/cornerRadiusLarge"
-			app:layout_constraintEnd_toEndOf="@id/shuffleRepeatBar"
-			app:layout_constraintStart_toStartOf="@id/shuffleRepeatBar"
-			app:layout_constraintTop_toBottomOf="@id/shuffleRepeatBar"
+			app:layout_constraintEnd_toEndOf="@id/musicDirectoryBar"
+			app:layout_constraintStart_toStartOf="@id/musicDirectoryBar"
+			app:layout_constraintTop_toBottomOf="@id/musicDirectoryBar"
 			/>
 
 	</mohsen.muhammad.minimalist.core.ExtendedConstraintLayout>

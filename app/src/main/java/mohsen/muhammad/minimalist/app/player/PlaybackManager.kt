@@ -214,6 +214,20 @@ class PlaybackManager :
 		}
 	}
 
+	private fun playDirectoryNext() {
+		val nextDirectoryTrack = State.playlist.getNextDirectoryTrack()
+		if (nextDirectoryTrack != null) {
+			playTrack(nextDirectoryTrack)
+		}
+	}
+
+	private fun playDirectoryPrev() {
+		val prevDirectoryTrack = State.playlist.getPreviousDirectoryTrack()
+		if (prevDirectoryTrack != null) {
+			playTrack(prevDirectoryTrack)
+		}
+	}
+
 	// seek
 	private fun updateSeek(mils: Int) {
 		player.seekTo(mils)
@@ -332,6 +346,8 @@ class PlaybackManager :
 			EventType.PLAY_PREVIOUS -> playPrev()
 			EventType.PLAY_NEXT -> playNext()
 			EventType.PLAY_SELECTED -> playTrack(State.playlist.getTrackByIndex(0), false)
+			EventType.PLAY_NEXT_DIRECTORY -> playDirectoryNext()
+			EventType.PLAY_PREVIOUS_DIRECTORY -> playDirectoryPrev()
 
 			EventType.METADATA_UPDATE -> restoreState()
 		}
