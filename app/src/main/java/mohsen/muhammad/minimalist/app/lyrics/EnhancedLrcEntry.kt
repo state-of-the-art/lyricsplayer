@@ -161,20 +161,20 @@ class EnhancedLrcEntry(
         textPaint: TextPaint,
         animateFill: Boolean = true
     ) {
-        // Get clean text without timing markup
-        val cleanText = text.replace(Regex("<[^>]+>"), "").trim()
-
-        if (words.isNullOrEmpty()) {
-            // No word timing, draw regular text
-            canvas.drawText(cleanText, baseX, baseY, textPaint)
+        val layout = staticLayout
+        if (layout == null || words.isNullOrEmpty()) {
+            // No layout or word timing, let the normal drawing handle it
             return
         }
 
-        // First, draw the full text line in normal color
-        canvas.drawText(cleanText, baseX, baseY, textPaint)
+        // Get clean text without timing markup
+        val cleanText = text.replace(Regex("<[^>]+>"), "").trim()
 
-        // Then draw highlights for active words
-        // Find the actual positions of words in the clean text
+        // Save canvas state
+        canvas.save()
+        canvas.translate(baseX, baseY - (layout.height shr 1))
+
+        // Draw highlights for active words by working with StaticLayout
         var searchStart = 0
 
         for (i in words.indices) {
@@ -189,54 +189,104 @@ class EnhancedLrcEntry(
                 continue
             }
 
-            // Measure the text up to this word to get its position
-            val textBeforeWord = cleanText.substring(0, wordIndex)
-            val wordWidth = textPaint.measureText(word.text)
-
-            // Get position of this word
-            val wordStartX = baseX + textPaint.measureText(textBeforeWord)
-
             // Check if this word should be highlighted (current or already sung)
             val isActive = currentTime >= word.startTime
 
             if (isActive) {
-                val wordRect = RectF(
-                    wordStartX,
-                    baseY + textPaint.fontMetrics.ascent,
-                    wordStartX + wordWidth,
-                    baseY + textPaint.fontMetrics.descent
-                )
+                // Get the character positions for this word
+                val wordStart = wordIndex
+                val wordEnd = wordIndex + word.text.length
 
-                if (currentTime <= word.endTime) {
-                    // Current word - apply progress-based highlighting
-                    val progress = getWordProgress(currentTime, i)
+                // Get line and position information from StaticLayout
+                val startLine = layout.getLineForOffset(wordStart)
+                val endLine = layout.getLineForOffset(wordEnd.coerceAtMost(cleanText.length - 1))
 
-                    if (animateFill && progress > 0) {
-                        // Animate fill from left to right
-                        val fillWidth = wordWidth * progress
-                        val fillRect = RectF(
-                            wordStartX,
-                            baseY + textPaint.fontMetrics.ascent,
-                            wordStartX + fillWidth,
-                            baseY + textPaint.fontMetrics.descent
-                        )
-                        canvas.drawRect(fillRect, highlightPaint)
-                    } else if (!animateFill) {
-                        // Simple highlight for the entire current word
-                        canvas.drawRect(wordRect, highlightPaint)
+                for (line in startLine..endLine) {
+                    val lineStart = layout.getLineStart(line)
+                    val lineEnd = layout.getLineEnd(line)
+                    
+                    // Calculate the portion of the word on this line
+                    val segmentStart = maxOf(wordStart, lineStart)
+                    val segmentEnd = minOf(wordEnd, lineEnd)
+                    
+                    if (segmentStart < segmentEnd) {
+                        // Get the horizontal position of the word segment on this line
+                        val segmentStartX = layout.getPrimaryHorizontal(segmentStart)
+                        
+                        // For the end position, we need to be careful with line wrapping
+                        val segmentEndX = if (segmentEnd == lineEnd && segmentEnd < wordEnd) {
+                            // This segment ends at the line end but the word continues on next line
+                            // Measure the actual text segment to get accurate width
+                            val segmentText = cleanText.substring(segmentStart, segmentEnd)
+                            segmentStartX + textPaint.measureText(segmentText)
+                        } else if (segmentEnd < cleanText.length) {
+                            // Normal case - use layout's horizontal position, but ensure it's on the same line
+                            val endX = layout.getPrimaryHorizontal(segmentEnd)
+                            val endLine = layout.getLineForOffset(segmentEnd)
+                            if (endLine == line) {
+                                endX
+                            } else {
+                                // The end position is on a different line, measure the segment manually
+                                val segmentText = cleanText.substring(segmentStart, segmentEnd)
+                                segmentStartX + textPaint.measureText(segmentText)
+                            }
+                        } else {
+                            // End of text case
+                            val segmentText = cleanText.substring(segmentStart, segmentEnd)
+                            segmentStartX + textPaint.measureText(segmentText)
+                        }
+                        
+                        // Get line vertical position
+                        val lineTop = layout.getLineTop(line).toFloat()
+                        val lineBottom = layout.getLineBottom(line).toFloat()
+                        
+                        // Create highlight rectangle for this segment
+                        val segmentWidth = segmentEndX - segmentStartX
+                        
+                        if (currentTime <= word.endTime) {
+                            // Current word - apply progress-based highlighting
+                            val progress = getWordProgress(currentTime, i)
+                            
+                            if (animateFill && progress > 0) {
+                                // Animate fill from left to right
+                                val fillWidth = segmentWidth * progress
+                                val fillRect = RectF(
+                                    segmentStartX,
+                                    lineTop,
+                                    segmentStartX + fillWidth,
+                                    lineBottom
+                                )
+                                canvas.drawRect(fillRect, highlightPaint)
+                            } else if (!animateFill) {
+                                // Simple highlight for the entire current word segment
+                                val segmentRect = RectF(
+                                    segmentStartX,
+                                    lineTop,
+                                    segmentEndX,
+                                    lineBottom
+                                )
+                                canvas.drawRect(segmentRect, highlightPaint)
+                            }
+                        } else {
+                            // Previously sung word segment - keep highlighted
+                            val segmentRect = RectF(
+                                segmentStartX,
+                                lineTop,
+                                segmentEndX,
+                                lineBottom
+                            )
+                            canvas.drawRect(segmentRect, highlightPaint)
+                        }
                     }
-                } else {
-                    // Previously sung word - keep highlighted
-                    canvas.drawRect(wordRect, highlightPaint)
                 }
-
-                // Draw the word text in highlight color over the background
-                canvas.drawText(word.text, wordStartX, baseY, highlightPaint)
             }
 
             // Move search position past this word
             searchStart = wordIndex + word.text.length
         }
+
+        // Restore canvas state
+        canvas.restore()
     }
 
     private fun getShowText(): String = text

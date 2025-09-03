@@ -447,6 +447,11 @@ class LrcView @JvmOverloads constructor(
         val isCurrentLine = index == currentLine
         val settings = lyricsSettings
 
+        // Always draw the base text first using StaticLayout for proper wrapping and centering
+        entry.getStaticLayout()?.let { staticLayout ->
+            drawText(canvas, staticLayout, y)
+        }
+
         // Use word highlighting for current line if word timing is available
         if (isCurrentLine && entry.hasWordTiming() && (settings?.wordHighlightingEnabled ?: true)) {
             // Create highlight paint for word highlighting
@@ -456,7 +461,7 @@ class LrcView @JvmOverloads constructor(
                 style = Paint.Style.FILL
             }
 
-            // Draw word highlighting with configurable animation
+            // Draw word highlighting with configurable animation on top of the base text
             val animateFill = settings?.wordHighlightAnimationEnabled ?: true
             entry.drawWordHighlighting(
                 canvas = canvas,
@@ -467,11 +472,6 @@ class LrcView @JvmOverloads constructor(
                 textPaint = lrcPaint,
                 animateFill = animateFill
             )
-        } else {
-            // Draw regular text for non-current lines or when word highlighting is disabled
-            entry.getStaticLayout()?.let { staticLayout ->
-                drawText(canvas, staticLayout, y)
-            }
         }
     }
     
