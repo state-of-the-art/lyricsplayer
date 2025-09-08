@@ -30,6 +30,11 @@ object LrcUtils {
             return null
         }
         
+        // Check if this is a text-based lyrics file
+        if (LyricUtil.isTextLyricsFile(lrcFile)) {
+            return parseTextLyrics(lrcFile)
+        }
+        
         val lrcEntryList = mutableListOf<LrcEntry>()
         try {
             val br = BufferedReader(
@@ -49,6 +54,42 @@ object LrcUtils {
         
         lrcEntryList.sort()
         return addWaitEntries(lrcEntryList)
+    }
+    
+    /**
+     * Parse text-based lyrics (TXT files or non-timestamped LRC files)
+     */
+    private fun parseTextLyrics(file: File): List<LrcEntryBase>? {
+        try {
+            val txtEntryList = mutableListOf<TxtEntry>()
+            val br = BufferedReader(
+                InputStreamReader(FileInputStream(file), StandardCharsets.UTF_8)
+            )
+            var line: String?
+            var lineIndex = 0
+            
+            while (br.readLine().also { line = it } != null) {
+                val trimmedLine = line!!.trim()
+                // Skip empty lines and LRC metadata lines (like [ar:Artist], [ti:Title])
+                if (trimmedLine.isNotEmpty() && !isLrcMetadata(trimmedLine)) {
+                    txtEntryList.add(TxtEntry(trimmedLine, lineIndex))
+                    lineIndex++
+                }
+            }
+            br.close()
+            
+            return if (txtEntryList.isNotEmpty()) txtEntryList else null
+        } catch (e: IOException) {
+            e.printStackTrace()
+            return null
+        }
+    }
+    
+    /**
+     * Check if a line is LRC metadata (like [ar:Artist], [ti:Title], etc.)
+     */
+    private fun isLrcMetadata(line: String): Boolean {
+        return line.matches(Regex("\\[[a-zA-Z]+:.*\\]"))
     }
     
     /**

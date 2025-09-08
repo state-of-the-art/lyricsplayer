@@ -33,6 +33,7 @@ class LrcView @JvmOverloads constructor(
 
     companion object {
         private const val TIMELINE_KEEP_TIME = 4 * DateUtils.SECOND_IN_MILLIS
+        private const val TXT_TEXT_SIZE_FACTOR = 0.7f // TXT mode uses 70% of normal text size
     }
 
     private val lrcEntryList = mutableListOf<LrcEntryBase>()
@@ -70,9 +71,14 @@ class LrcView @JvmOverloads constructor(
     private var textGravity = 0
     private var currentPlayTime = 0L
     private var lyricsSettings: LyricsSettings? = null
+    private var isTextMode = false
+    private var totalLinesCount = 0
+    private var trackDuration = 0L
+    private var lyricsTypeIndicator = ""
 
     private val hideTimelineRunnable = Runnable {
-        if (hasLrc() && isShowTimeline) {
+        if (hasLrc() && isShowTimeline && !isTextMode) {
+            // Only use smoothScrollTo for LRC mode
             isShowTimeline = false
             smoothScrollTo(currentLine)
         }
@@ -81,6 +87,7 @@ class LrcView @JvmOverloads constructor(
     private val simpleOnGestureListener = object : GestureDetector.SimpleOnGestureListener() {
         override fun onDown(e: MotionEvent): Boolean {
             if (hasLrc() && onPlayClickListener != null) {
+                // Only enable touch interactions for LRC mode
                 scroller?.forceFinished(true)
                 removeCallbacks(hideTimelineRunnable)
                 isTouching = true
@@ -93,6 +100,7 @@ class LrcView @JvmOverloads constructor(
 
         override fun onScroll(e1: MotionEvent?, e2: MotionEvent, distanceX: Float, distanceY: Float): Boolean {
             if (hasLrc()) {
+                // Only allow manual scrolling for LRC mode
                 this@LrcView.offset -= distanceY
                 this@LrcView.offset = Math.min(this@LrcView.offset, getOffset(0))
                 this@LrcView.offset = Math.max(this@LrcView.offset, getOffset(lrcEntryList.size - 1))
@@ -105,6 +113,7 @@ class LrcView @JvmOverloads constructor(
 
         override fun onFling(e1: MotionEvent?, e2: MotionEvent, velocityX: Float, velocityY: Float): Boolean {
             if (hasLrc()) {
+                // Only allow fling gestures for LRC mode
                 scroller?.fling(
                     0, offset.toInt(), 0, velocityY.toInt(),
                     0, 0,
@@ -119,7 +128,8 @@ class LrcView @JvmOverloads constructor(
         }
 
         override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
-            if (hasLrc() && onPlayClickListener != null) {
+            if (hasLrc() && onPlayClickListener != null && !isTextMode) {
+                // Only allow tap-to-seek for LRC mode, not TXT mode
                 val y = e.y - offset
                 val tappedLine = getTappedLine(y)
                 if (tappedLine >= 0 && tappedLine < lrcEntryList.size) {
@@ -341,6 +351,17 @@ class LrcView @JvmOverloads constructor(
             if (!hasLrc()) {
                 return@runOnUi
             }
+            
+            // Use TXT mode scrolling logic if in text mode
+            if (isTextMode) {
+                // Calculate scroll offset based on track progress (not line-based)
+                val scrollOffset = calculateTextScrollOffset(time)
+                if (kotlin.math.abs(scrollOffset - offset) > 1f) { // Only update if significant change
+                    offset = scrollOffset
+                    invalidate()
+                }
+                return@runOnUi
+            }
 
             val line = findShowLine(time)
             if (line != currentLine) {
@@ -362,7 +383,8 @@ class LrcView @JvmOverloads constructor(
         if (changed) {
             initPlayDrawable()
             initEntryList()
-            if (hasLrc()) {
+            if (hasLrc() && !isTextMode) {
+                // Only use smoothScrollTo for LRC mode, not TXT mode
                 smoothScrollTo(currentLine, 0L)
             }
         }
@@ -383,6 +405,8 @@ class LrcView @JvmOverloads constructor(
             return
         }
 
+        // Draw lyrics content with offset
+        canvas.save()
         canvas.translate(0f, offset)
 
         var y = 0f
@@ -395,13 +419,23 @@ class LrcView @JvmOverloads constructor(
             
             if (entry.isWaitEntry()) {
                 drawWaitEntry(canvas, entry as WaitEntry, y)
+            } else if (entry is TxtEntry) {
+                drawTxtEntry(canvas, entry, i, y)
             } else {
                 drawLrcEntry(canvas, entry as LrcEntry, i, y)
             }
         }
+        
+        canvas.restore()
+
+        // Draw lyrics type indicator in top right corner AFTER restoring canvas (fixed position)
+        if (lyricsTypeIndicator.isNotEmpty()) {
+            drawLyricsTypeIndicator(canvas)
+        }
     }
 
     private fun drawLrcEntry(canvas: Canvas, entry: LrcEntry, index: Int, y: Float) {
+        // Use full normal text size for LRC mode (timestamped lyrics)
         lrcPaint.textSize = normalTextSize
 
         // Handle EnhancedLrcEntry with party colors and word highlighting
@@ -473,6 +507,37 @@ class LrcView @JvmOverloads constructor(
                 animateFill = animateFill
             )
         }
+    }
+    
+    private fun drawTxtEntry(canvas: Canvas, entry: TxtEntry, index: Int, y: Float) {
+        // Use significantly smaller text size for TXT mode (non-timestamped lyrics)
+        lrcPaint.textSize = normalTextSize * TXT_TEXT_SIZE_FACTOR
+        
+        // For text mode, use consistent color for all lines (no current line highlighting)
+        lrcPaint.color = normalTextColor
+
+        entry.getStaticLayout()?.let { staticLayout ->
+            drawText(canvas, staticLayout, y)
+        }
+    }
+    
+    private fun drawLyricsTypeIndicator(canvas: Canvas) {
+        // Set up paint for the indicator
+        val indicatorPaint = TextPaint().apply {
+            isAntiAlias = true
+            textSize = normalTextSize * 0.7f
+            textAlign = Paint.Align.RIGHT
+            color = normalTextColor
+            alpha = 180 // Semi-transparent
+        }
+        
+        // Calculate position in top right corner
+        val padding = lrcPadding
+        val x = width - padding
+        val y = padding + indicatorPaint.textSize
+        
+        // Draw the indicator
+        canvas.drawText(lyricsTypeIndicator, x, y, indicatorPaint)
     }
     
     private fun drawWaitEntry(canvas: Canvas, waitEntry: WaitEntry, y: Float) {
@@ -582,6 +647,19 @@ class LrcView @JvmOverloads constructor(
     private fun onLrcLoaded(entryList: List<LrcEntryBase>?) {
         if (!entryList.isNullOrEmpty()) {
             lrcEntryList.addAll(entryList)
+            
+            // Check if this is text mode (TxtEntry entries)
+            isTextMode = entryList.firstOrNull() is TxtEntry
+            
+            if (isTextMode) {
+                totalLinesCount = entryList.size
+                lyricsTypeIndicator = "TXT"
+                android.util.Log.d("LrcView", "Text mode detected: totalLines=$totalLinesCount")
+            } else {
+                lyricsTypeIndicator = "LRC"
+                isTextMode = false
+                android.util.Log.d("LrcView", "LRC mode detected")
+            }
         }
         lrcEntryList.sort()
         initEntryList()
@@ -601,8 +679,23 @@ class LrcView @JvmOverloads constructor(
             return
         }
 
+        // Ensure paint is at normal text size before initialization
+        lrcPaint.textSize = normalTextSize
+
         for (lrcEntry in lrcEntryList) {
-            lrcEntry.init(lrcPaint, getLrcWidth().toInt(), textGravity)
+            // Use smaller text size for TxtEntry initialization
+            if (lrcEntry is TxtEntry) {
+                val originalSize = lrcPaint.textSize
+                lrcPaint.textSize = normalTextSize * TXT_TEXT_SIZE_FACTOR // Same size as in drawTxtEntry
+                lrcEntry.init(lrcPaint, getLrcWidth().toInt(), textGravity)
+                lrcPaint.textSize = originalSize // Restore original size
+                android.util.Log.d("LrcView", "initEntryList: TxtEntry initialized with size ${normalTextSize * TXT_TEXT_SIZE_FACTOR}")
+            } else {
+                // Ensure we're using normal size for LRC entries
+                lrcPaint.textSize = normalTextSize
+                lrcEntry.init(lrcPaint, getLrcWidth().toInt(), textGravity)
+                android.util.Log.d("LrcView", "initEntryList: LrcEntry initialized with size $normalTextSize")
+            }
         }
 
         offset = (height / 2).toFloat()
@@ -618,6 +711,13 @@ class LrcView @JvmOverloads constructor(
         lrcEntryList.clear()
         offset = 0f
         currentLine = 0
+        isTextMode = false
+        totalLinesCount = 0
+        lyricsTypeIndicator = ""
+        
+        // Reset paint text size to ensure proper rendering for next lyrics
+        lrcPaint.textSize = normalTextSize
+        android.util.Log.d("LrcView", "reset: textSize reset to $normalTextSize")
     }
 
     private fun smoothScrollTo(line: Int) {
@@ -707,6 +807,54 @@ class LrcView @JvmOverloads constructor(
             cumulativeHeight += lineHeight + dividerHeight
         }
         return -1
+    }
+    
+    private fun calculateTextScrollOffset(time: Long): Float {
+        val centerY = (height / 4).toFloat()
+        
+        if (totalLinesCount == 0 || trackDuration == 0L) {
+            return centerY // Start showing first lines at center
+        }
+        
+        if (trackDuration <= 0) {
+            return centerY
+        }
+        
+        // Calculate total content height
+        val totalContentHeight = calculateTotalContentHeight()
+        
+        // Only scroll if content is larger than view height
+        if (totalContentHeight <= height) {
+            android.util.Log.d("LrcView", "calculateTextScrollOffset: Content fits in view - contentHeight=$totalContentHeight, viewHeight=$height")
+            return centerY // No need to scroll
+        }
+        
+        // Calculate how much we should scroll based on progress
+        val progress = time.toFloat() / trackDuration.toFloat()
+        
+        // Maximum scroll distance: from showing first lines to showing last lines
+        val maxScrollDistance = totalContentHeight - centerY
+        val scrollAmount = progress * maxScrollDistance
+        
+        // Start from center position and gradually scroll up (negative offset)
+        val result = centerY - scrollAmount
+
+        return result
+    }
+    
+    private fun calculateTotalContentHeight(): Float {
+        var totalHeight = 0f
+        for (i in lrcEntryList.indices) {
+            totalHeight += lrcEntryList[i].getHeight()
+            if (i < lrcEntryList.size - 1) {
+                totalHeight += dividerHeight
+            }
+        }
+        return totalHeight
+    }
+    
+    fun setTrackDuration(duration: Long) {
+        trackDuration = duration
     }
 
     interface OnPlayClickListener {

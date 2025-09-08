@@ -28,7 +28,8 @@ class LyricsManager(
     
     enum class LyricsType {
         NONE,
-        SYNCED_LYRICS
+        SYNCED_LYRICS,
+        TEXT_LYRICS
     }
     
     fun initialize() {
@@ -139,13 +140,16 @@ class LyricsManager(
             return
         }
         
-        // Try to load synchronized lyrics from files
+        // Try to load synchronized lyrics from files first
         if (loadSyncedLyrics(trackPath, title, artist)) {
             lyricsType = LyricsType.SYNCED_LYRICS
             android.util.Log.d("LyricsManager", "Synced lyrics loaded successfully")
+        } else if (loadTextLyrics(trackPath, title, artist)) {
+            lyricsType = LyricsType.TEXT_LYRICS
+            android.util.Log.d("LyricsManager", "Text lyrics loaded successfully")
         } else {
             lyricsType = LyricsType.NONE
-            android.util.Log.d("LyricsManager", "No synced lyrics found")
+            android.util.Log.d("LyricsManager", "No lyrics found")
         }
         
         updateLyricsAvailability()
@@ -156,6 +160,17 @@ class LyricsManager(
         val lrcFile = LyricUtil.getSyncedLyricsFile(trackPath, title, artist)
         if (lrcFile != null) {
             lrcView?.loadLrc(lrcFile)
+            return true
+        }
+        
+        return false
+    }
+    
+    private fun loadTextLyrics(trackPath: String, title: String, artist: String): Boolean {
+        // Try to load any lyrics file (including TXT files)
+        val lyricsFile = LyricUtil.getLyricsFile(trackPath, title, artist)
+        if (lyricsFile != null && LyricUtil.isTextLyricsFile(lyricsFile)) {
+            lrcView?.loadLrc(lyricsFile)
             return true
         }
         
@@ -174,23 +189,38 @@ class LyricsManager(
         lyricsSettings?.let { settings ->
             lrcView.setLyricsSettings(settings)
         }
+        
+        // Set track duration for text scrolling
+        lrcView.setTrackDuration(State.Track.duration)
 
-        if (lyricsType == LyricsType.SYNCED_LYRICS) {
-            val trackPath = State.Track.path
-            val title = State.Track.title
-            val artist = State.Track.artist
-            loadSyncedLyrics(trackPath, title, artist)
+        when (lyricsType) {
+            LyricsType.SYNCED_LYRICS -> {
+                val trackPath = State.Track.path
+                val title = State.Track.title
+                val artist = State.Track.artist
+                loadSyncedLyrics(trackPath, title, artist)
+            }
+            LyricsType.TEXT_LYRICS -> {
+                val trackPath = State.Track.path
+                val title = State.Track.title
+                val artist = State.Track.artist
+                loadTextLyrics(trackPath, title, artist)
+            }
+            else -> {}
         }
     }
     
     private fun startLyricsUpdate() {
         android.util.Log.d("LyricsManager", "startLyricsUpdate called, lyricsType=$lyricsType")
-        if (lyricsType == LyricsType.SYNCED_LYRICS) {
-            android.util.Log.d("LyricsManager", "Starting lyrics position update loop")
-            // Update lyrics with current playback position
-            updateLyricsPosition()
-        } else {
-            android.util.Log.d("LyricsManager", "Not starting lyrics update: no synced lyrics available")
+        when (lyricsType) {
+            LyricsType.SYNCED_LYRICS, LyricsType.TEXT_LYRICS -> {
+                android.util.Log.d("LyricsManager", "Starting synced lyrics position update loop")
+                // Update lyrics with current playback position
+                updateLyricsPosition()
+            }
+            else -> {
+                android.util.Log.d("LyricsManager", "Not starting lyrics update: no lyrics available")
+            }
         }
     }
 
@@ -214,7 +244,7 @@ class LyricsManager(
             // Schedule next update
             lrcView?.postDelayed({ updateLyricsPosition() }, 100)
         } else {
-            android.util.Log.d("LyricsManager", "Stopping lyrics update: lyricsType=$lyricsType, isPlaying=${State.isPlaying}")
+            android.util.Log.d("LyricsManager", "Stopping synced lyrics update: lyricsType=$lyricsType, isPlaying=${State.isPlaying}")
         }
     }
     
