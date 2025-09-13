@@ -6,17 +6,16 @@ import android.text.TextPaint
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.RectF
-import android.text.format.DateUtils
 
 /**
  * Enhanced lyrics entry supporting multi-part lyrics and word-level highlighting
  */
-class EnhancedLrcEntry(
+class LrcEntryLineExt(
     time: Long,
     private val text: String,
     private val partyId: String? = null, // For multi-part lyrics (e.g., "v1", "v2", "c", "m")
     private val words: List<WordSegment>? = null // For word-level timing
-) : LrcEntry(time, text) {
+) : LrcEntryLine(time, text) {
 
     data class WordSegment(
         val text: String,
@@ -114,8 +113,6 @@ class EnhancedLrcEntry(
     override fun setOffset(offset: Float) {
         this.offset = offset
     }
-
-    override fun isWaitEntry(): Boolean = false
 
     fun getPartyId(): String? = partyId
 

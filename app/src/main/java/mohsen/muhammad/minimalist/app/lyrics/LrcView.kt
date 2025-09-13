@@ -36,7 +36,8 @@ class LrcView @JvmOverloads constructor(
         private const val TXT_TEXT_SIZE_FACTOR = 0.7f // TXT mode uses 70% of normal text size
     }
 
-    private val lrcEntryList = mutableListOf<LrcEntryBase>()
+    private val lrcEntryList = mutableListOf<LrcEntry>()
+    private val metadataEntryList = mutableListOf<LrcEntryMeta>()
     private val lrcPaint = TextPaint()
     private val timePaint = TextPaint()
     private val waitPaint = TextPaint()
@@ -75,6 +76,11 @@ class LrcView @JvmOverloads constructor(
     private var totalLinesCount = 0
     private var trackDuration = 0L
     private var lyricsTypeIndicator = ""
+    private var isSyncMode = false
+    private var syncModeCurrentLine = -1
+    private var originalLrcEntries = mutableListOf<LrcEntry>()
+    private var hasUnsavedChanges = false
+    private var onSyncModeChangeListener: OnSyncModeChangeListener? = null
 
     private val hideTimelineRunnable = Runnable {
         if (hasLrc() && isShowTimeline && !isTextMode) {
@@ -128,24 +134,33 @@ class LrcView @JvmOverloads constructor(
         }
 
         override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
-            if (hasLrc() && onPlayClickListener != null && !isTextMode) {
-                // Only allow tap-to-seek for LRC mode, not TXT mode
+            if (hasLrc() && onPlayClickListener != null) {
                 val y = e.y - offset
                 val tappedLine = getTappedLine(y)
-                if (tappedLine >= 0 && tappedLine < lrcEntryList.size) {
-                    val tappedEntry = lrcEntryList[tappedLine]
-                    val tappedLineTime = if (tappedEntry.isWaitEntry()) {
-                        (tappedEntry as WaitEntry).getEndTime() // Jump to end of wait
-                    } else {
-                        tappedEntry.getTime()
-                    }
-                    if (onPlayClickListener?.onPlayClick(tappedLineTime) == true) {
-                        isShowTimeline = false
-                        removeCallbacks(hideTimelineRunnable)
-                        currentLine = tappedLine
-                        smoothScrollTo(currentLine)
-                        invalidate()
+                
+                if (isSyncMode) {
+                    // In sync mode, tap to assign timestamp to line
+                    if (tappedLine >= 0 && tappedLine < lrcEntryList.size) {
+                        assignTimestampToLine(tappedLine)
                         return true
+                    }
+                } else if (!isTextMode) {
+                    // Only allow tap-to-seek for LRC mode, not TXT mode
+                    if (tappedLine >= 0 && tappedLine < lrcEntryList.size) {
+                        val tappedEntry = lrcEntryList[tappedLine]
+                        val tappedLineTime = if (tappedEntry is LrcEntryWait) {
+                            tappedEntry.getEndTime() // Jump to end of wait
+                        } else {
+                            tappedEntry.getTime()
+                        }
+                        if (onPlayClickListener?.onPlayClick(tappedLineTime) == true) {
+                            isShowTimeline = false
+                            removeCallbacks(hideTimelineRunnable)
+                            currentLine = tappedLine
+                            smoothScrollTo(currentLine)
+                            invalidate()
+                            return true
+                        }
                     }
                 }
             }
@@ -192,9 +207,9 @@ class LrcView @JvmOverloads constructor(
             
             val gravity = typedArray.getInt(R.styleable.LrcView_lrcTextGravity, 0)
             textGravity = when (gravity) {
-                1 -> LrcEntry.GRAVITY_LEFT
-                2 -> LrcEntry.GRAVITY_RIGHT
-                else -> LrcEntry.GRAVITY_CENTER
+                1 -> LrcEntryLine.GRAVITY_LEFT
+                2 -> LrcEntryLine.GRAVITY_RIGHT
+                else -> LrcEntryLine.GRAVITY_CENTER
             }
             
             val timelineHeight = typedArray.getDimension(R.styleable.LrcView_lrcTimelineHeight, defaultTimelineHeight)
@@ -223,7 +238,7 @@ class LrcView @JvmOverloads constructor(
             timeTextColor = defaultTimeTextColor
             this.defaultLabel = defaultLabel
             lrcPadding = defaultPadding
-            textGravity = LrcEntry.GRAVITY_CENTER
+            textGravity = LrcEntryLine.GRAVITY_CENTER
 
             val timelineHeight = defaultTimelineHeight
             val timeTextSize = defaultTimeTextSize
@@ -328,12 +343,12 @@ class LrcView @JvmOverloads constructor(
             setFlag(flag)
 
             @Suppress("DEPRECATION")
-            object : AsyncTask<File, Int, List<LrcEntryBase>?>() {
-                override fun doInBackground(vararg params: File): List<LrcEntryBase>? {
+            object : AsyncTask<File, Int, List<LrcEntry>?>() {
+                override fun doInBackground(vararg params: File): List<LrcEntry>? {
                     return LrcUtils.parseLrc(params[0])
                 }
 
-                override fun onPostExecute(lrcEntries: List<LrcEntryBase>?) {
+                override fun onPostExecute(lrcEntries: List<LrcEntry>?) {
                     if (getFlag() == flag) {
                         onLrcLoaded(lrcEntries)
                         setFlag(null)
@@ -349,6 +364,12 @@ class LrcView @JvmOverloads constructor(
         runOnUi {
             currentPlayTime = time
             if (!hasLrc()) {
+                return@runOnUi
+            }
+            
+            if (isSyncMode) {
+                // In sync mode, don't auto-scroll or change current line
+                invalidate()
                 return@runOnUi
             }
             
@@ -416,34 +437,42 @@ class LrcView @JvmOverloads constructor(
             }
             
             val entry = lrcEntryList[i]
-            
-            if (entry.isWaitEntry()) {
-                drawWaitEntry(canvas, entry as WaitEntry, y)
-            } else if (entry is TxtEntry) {
+
+            if (entry is LrcEntryWait) {
+                drawWaitEntry(canvas, entry, y)
+            } else if (entry is LrcEntryTxt) {
                 drawTxtEntry(canvas, entry, i, y)
-            } else {
-                drawLrcEntry(canvas, entry as LrcEntry, i, y)
+            } else if (entry is LrcEntryLine) {
+                drawLrcEntry(canvas, entry, i, y)
             }
         }
         
         canvas.restore()
 
         // Draw lyrics type indicator in top right corner AFTER restoring canvas (fixed position)
-        if (lyricsTypeIndicator.isNotEmpty()) {
-            drawLyricsTypeIndicator(canvas)
+        val indicatorText = if (isSyncMode) "SNK" else lyricsTypeIndicator
+        if (indicatorText.isNotEmpty()) {
+            drawLyricsTypeIndicator(canvas, indicatorText)
         }
     }
 
-    private fun drawLrcEntry(canvas: Canvas, entry: LrcEntry, index: Int, y: Float) {
+    private fun drawLrcEntry(canvas: Canvas, entry: LrcEntryLine, index: Int, y: Float) {
         // Use full normal text size for LRC mode (timestamped lyrics)
         lrcPaint.textSize = normalTextSize
 
         // Handle EnhancedLrcEntry with party colors and word highlighting
-        if (entry is EnhancedLrcEntry) {
+        if (entry is LrcEntryLineExt) {
             drawEnhancedLrcEntry(canvas, entry, index, y)
         } else {
             // Handle regular LrcEntry
-            lrcPaint.color = if (index <= currentLine) currentTextColor else normalTextColor
+            val isCurrentInSyncMode = isSyncMode && index == syncModeCurrentLine
+            val isCurrentInNormalMode = !isSyncMode && index <= currentLine
+            
+            lrcPaint.color = if (isCurrentInSyncMode || isCurrentInNormalMode) {
+                currentTextColor
+            } else {
+                normalTextColor
+            }
 
             entry.getStaticLayout()?.let { staticLayout ->
                 drawText(canvas, staticLayout, y)
@@ -451,7 +480,7 @@ class LrcView @JvmOverloads constructor(
         }
     }
 
-    private fun drawEnhancedLrcEntry(canvas: Canvas, entry: EnhancedLrcEntry, index: Int, y: Float) {
+    private fun drawEnhancedLrcEntry(canvas: Canvas, entry: LrcEntryLineExt, index: Int, y: Float) {
         val isCurrentLine = index == currentLine
         val settings = lyricsSettings
         val usePartyColors = settings?.partyColorsEnabled ?: true
@@ -477,7 +506,7 @@ class LrcView @JvmOverloads constructor(
         }
     }
 
-    private fun drawWordLevelHighlighting(canvas: Canvas, entry: EnhancedLrcEntry, index: Int, y: Float, textColor: Int) {
+    private fun drawWordLevelHighlighting(canvas: Canvas, entry: LrcEntryLineExt, index: Int, y: Float, textColor: Int) {
         val isCurrentLine = index == currentLine
         val settings = lyricsSettings
 
@@ -509,7 +538,7 @@ class LrcView @JvmOverloads constructor(
         }
     }
     
-    private fun drawTxtEntry(canvas: Canvas, entry: TxtEntry, index: Int, y: Float) {
+    private fun drawTxtEntry(canvas: Canvas, entry: LrcEntryTxt, index: Int, y: Float) {
         // Use significantly smaller text size for TXT mode (non-timestamped lyrics)
         lrcPaint.textSize = normalTextSize * TXT_TEXT_SIZE_FACTOR
         
@@ -521,14 +550,14 @@ class LrcView @JvmOverloads constructor(
         }
     }
     
-    private fun drawLyricsTypeIndicator(canvas: Canvas) {
+    private fun drawLyricsTypeIndicator(canvas: Canvas, text: String) {
         // Set up paint for the indicator
         val indicatorPaint = TextPaint().apply {
             isAntiAlias = true
             textSize = normalTextSize * 0.7f
             textAlign = Paint.Align.RIGHT
-            color = normalTextColor
-            alpha = 180 // Semi-transparent
+            color = if (isSyncMode) currentTextColor else normalTextColor
+            alpha = if (isSyncMode) 255 else 180 // Full opacity in sync mode
         }
         
         // Calculate position in top right corner
@@ -537,17 +566,17 @@ class LrcView @JvmOverloads constructor(
         val y = padding + indicatorPaint.textSize
         
         // Draw the indicator
-        canvas.drawText(lyricsTypeIndicator, x, y, indicatorPaint)
+        canvas.drawText(text, x, y, indicatorPaint)
     }
     
-    private fun drawWaitEntry(canvas: Canvas, waitEntry: WaitEntry, y: Float) {
-        val isActive = waitEntry.isActive(currentPlayTime)
-        val progress = waitEntry.getProgress(currentPlayTime)
-        val remainingTime = waitEntry.getRemainingTime(currentPlayTime)
+    private fun drawWaitEntry(canvas: Canvas, lrcEntryWait: LrcEntryWait, y: Float) {
+        val isActive = lrcEntryWait.isActive(currentPlayTime)
+        val progress = lrcEntryWait.getProgress(currentPlayTime)
+        val remainingTime = lrcEntryWait.getRemainingTime(currentPlayTime)
         
         // Draw wait text
         waitPaint.color = if (isActive) currentTextColor else normalTextColor
-        waitEntry.getStaticLayout()?.let { staticLayout ->
+        lrcEntryWait.getStaticLayout()?.let { staticLayout ->
             drawText(canvas, staticLayout, y - 30) // Offset up for progress bar space
         }
         
@@ -644,13 +673,22 @@ class LrcView @JvmOverloads constructor(
         super.onDetachedFromWindow()
     }
 
-    private fun onLrcLoaded(entryList: List<LrcEntryBase>?) {
+    private fun onLrcLoaded(entryList: List<LrcEntry>?) {
         if (!entryList.isNullOrEmpty()) {
-            lrcEntryList.addAll(entryList)
-            
-            // Check if this is text mode (TxtEntry entries)
-            isTextMode = entryList.firstOrNull() is TxtEntry
-            
+            // Check if this is text mode (TxtEntry entries) and splitting list by lrc/meta
+            isTextMode = false
+            metadataEntryList.clear()
+            lrcEntryList.clear()
+            for ( e in entryList ) {
+                if (e is LrcEntryMeta) {
+                    metadataEntryList.add(e)
+                    continue
+                } else if (!isTextMode && e is LrcEntryTxt) {
+                    isTextMode = true
+                }
+                lrcEntryList.add(e)
+            }
+
             if (isTextMode) {
                 totalLinesCount = entryList.size
                 lyricsTypeIndicator = "TXT"
@@ -661,7 +699,6 @@ class LrcView @JvmOverloads constructor(
                 android.util.Log.d("LrcView", "LRC mode detected")
             }
         }
-        lrcEntryList.sort()
         initEntryList()
         invalidate()
     }
@@ -684,13 +721,13 @@ class LrcView @JvmOverloads constructor(
 
         for (lrcEntry in lrcEntryList) {
             // Use smaller text size for TxtEntry initialization
-            if (lrcEntry is TxtEntry) {
+            if (lrcEntry is LrcEntryTxt) {
                 val originalSize = lrcPaint.textSize
                 lrcPaint.textSize = normalTextSize * TXT_TEXT_SIZE_FACTOR // Same size as in drawTxtEntry
                 lrcEntry.init(lrcPaint, getLrcWidth().toInt(), textGravity)
                 lrcPaint.textSize = originalSize // Restore original size
                 android.util.Log.d("LrcView", "initEntryList: TxtEntry initialized with size ${normalTextSize * TXT_TEXT_SIZE_FACTOR}")
-            } else {
+            } else if (lrcEntry is LrcEntryLine) {
                 // Ensure we're using normal size for LRC entries
                 lrcPaint.textSize = normalTextSize
                 lrcEntry.init(lrcPaint, getLrcWidth().toInt(), textGravity)
@@ -810,7 +847,7 @@ class LrcView @JvmOverloads constructor(
     }
     
     private fun calculateTextScrollOffset(time: Long): Float {
-        val centerY = (height / 4).toFloat()
+        val centerY = (height / 3).toFloat()
         
         if (totalLinesCount == 0 || trackDuration == 0L) {
             return centerY // Start showing first lines at center
@@ -856,9 +893,136 @@ class LrcView @JvmOverloads constructor(
     fun setTrackDuration(duration: Long) {
         trackDuration = duration
     }
+    
+    private fun assignTimestampToLine(lineIndex: Int) {
+        if (lineIndex < 0 || lineIndex >= lrcEntryList.size) return
+        
+        val entry = lrcEntryList[lineIndex]
+        if (entry !is LrcEntryLine) return
+        
+        // Create a new entry with the current timestamp
+        val newEntry = LrcEntryLine(currentPlayTime, entry.getText())
+        lrcEntryList[lineIndex] = newEntry
+        
+        // Re-initialize the entry
+        lrcPaint.textSize = normalTextSize
+        newEntry.init(lrcPaint, getLrcWidth().toInt(), textGravity)
+        
+        // Update sync mode state
+        syncModeCurrentLine = lineIndex
+        hasUnsavedChanges = true
+        
+        // Scroll to the tapped line
+        smoothScrollTo(lineIndex)
+        
+        // Notify listener about changes
+        onSyncModeChangeListener?.onSyncModeChange(true, hasUnsavedChanges)
+        
+        invalidate()
+    }
+    
+    fun enterSyncMode() {
+        if (!hasLrc()) return
+        
+        // Store original entries for cancel functionality
+        originalLrcEntries.clear()
+        lrcEntryList.forEach { entry ->
+            if (entry is LrcEntryLine) {
+                originalLrcEntries.add(LrcEntryLine(entry.getTime(), entry.getText()))
+            } else {
+                originalLrcEntries.add(entry)
+            }
+        }
+        
+        isSyncMode = true
+        syncModeCurrentLine = -1
+        hasUnsavedChanges = false
+        
+        // Convert TXT entries to LRC entries with timestamp 0
+        if (isTextMode) {
+            val newEntries = mutableListOf<LrcEntry>()
+            lrcEntryList.forEach { entry ->
+                if (entry is LrcEntryTxt) {
+                    newEntries.add(LrcEntryLine(0L, entry.getText()))
+                } else {
+                    newEntries.add(entry)
+                }
+            }
+            lrcEntryList.clear()
+            lrcEntryList.addAll(newEntries)
+            initEntryList()
+        }
+        
+        onSyncModeChangeListener?.onSyncModeChange(true, hasUnsavedChanges)
+        invalidate()
+    }
+    
+    fun exitSyncMode() {
+        isSyncMode = false
+        syncModeCurrentLine = -1
+        hasUnsavedChanges = false
+        onSyncModeChangeListener?.onSyncModeChange(false, hasUnsavedChanges)
+        invalidate()
+    }
+    
+    fun cancelSyncChanges() {
+        if (!isSyncMode) return
+        
+        // Restore original entries
+        lrcEntryList.clear()
+        originalLrcEntries.forEach { entry ->
+            if (entry is LrcEntryLine) {
+                lrcEntryList.add(LrcEntryLine(entry.getTime(), entry.getText()))
+            } else {
+                lrcEntryList.add(entry)
+            }
+        }
+        
+        initEntryList()
+        syncModeCurrentLine = -1
+        hasUnsavedChanges = false
+        onSyncModeChangeListener?.onSyncModeChange(true, hasUnsavedChanges)
+        invalidate()
+    }
+    
+    fun getMetaAndSyncedLrcEntries(): List<LrcEntry> {
+        val result = mutableListOf<LrcEntry>()
+        result.addAll(metadataEntryList)
+        result.addAll(lrcEntryList.filterIsInstance<LrcEntryLine>())
+        return result
+    }
+    
+    fun markChangesSaved() {
+        if (!isSyncMode) return
+        
+        // Update original entries with current state
+        originalLrcEntries.clear()
+        lrcEntryList.forEach { entry ->
+            if (entry is LrcEntryLine) {
+                originalLrcEntries.add(LrcEntryLine(entry.getTime(), entry.getText()))
+            } else {
+                originalLrcEntries.add(entry)
+            }
+        }
+        
+        hasUnsavedChanges = false
+        onSyncModeChangeListener?.onSyncModeChange(true, hasUnsavedChanges)
+    }
+    
+    fun isSyncMode(): Boolean = isSyncMode
+    
+    fun hasUnsavedChanges(): Boolean = hasUnsavedChanges
+    
+    fun setSyncModeChangeListener(listener: OnSyncModeChangeListener?) {
+        onSyncModeChangeListener = listener
+    }
 
     interface OnPlayClickListener {
         fun onPlayClick(time: Long): Boolean
+    }
+    
+    interface OnSyncModeChangeListener {
+        fun onSyncModeChange(inSyncMode: Boolean, hasUnsavedChanges: Boolean)
     }
 }
 

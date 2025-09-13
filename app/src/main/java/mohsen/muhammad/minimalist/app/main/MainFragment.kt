@@ -90,6 +90,9 @@ class MainFragment : Fragment() {
 				// lyrics
 				val lyricsManager = LyricsManager(binding)
 				lyricsManager.initialize()
+				
+				// Connect lyrics manager to controls
+				playerControlsManager.setLyricsManager(lyricsManager)
 
 				// service
 				val playerIntent = Intent(requireActivity(), PlaybackManager::class.java)

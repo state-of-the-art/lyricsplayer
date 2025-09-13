@@ -8,11 +8,11 @@ import android.text.TextPaint
  * Represents a waiting period between lyrics lines
  * Shows a progress bar and countdown timer
  */
-class WaitEntry(
+class LrcEntryWait(
     private val startTime: Long,
     private val endTime: Long,
     private val reason: WaitReason
-) : LrcEntryBase {
+) : LrcEntry {
     
     enum class WaitReason {
         INTRO,      // Waiting for first lyrics line
@@ -25,8 +25,8 @@ class WaitEntry(
     
     override fun init(paint: TextPaint, width: Int, gravity: Int) {
         val align = when (gravity) {
-            LrcEntry.GRAVITY_LEFT -> Layout.Alignment.ALIGN_NORMAL
-            LrcEntry.GRAVITY_RIGHT -> Layout.Alignment.ALIGN_OPPOSITE
+            LrcEntryLine.GRAVITY_LEFT -> Layout.Alignment.ALIGN_NORMAL
+            LrcEntryLine.GRAVITY_RIGHT -> Layout.Alignment.ALIGN_OPPOSITE
             else -> Layout.Alignment.ALIGN_CENTER
         }
         
@@ -54,8 +54,6 @@ class WaitEntry(
     override fun setOffset(offset: Float) {
         this.offset = offset
     }
-    
-    override fun isWaitEntry(): Boolean = true
     
     /**
      * Get remaining time from current playback position

@@ -17,6 +17,7 @@ import mohsen.muhammad.minimalist.data.EventType
 import mohsen.muhammad.minimalist.data.State
 import mohsen.muhammad.minimalist.data.SystemEvent
 import mohsen.muhammad.minimalist.databinding.MainFragmentBinding
+import mohsen.muhammad.minimalist.app.lyrics.LyricsManager
 
 /**
  * Created by muhammad.mohsen on 12/23/2018.
@@ -26,6 +27,8 @@ import mohsen.muhammad.minimalist.databinding.MainFragmentBinding
 class PlayerControlsManager2(mainBinding: MainFragmentBinding) : EventBus.Subscriber {
 
 	private val binding = mainBinding.layoutControls2
+	private var lyricsManager: LyricsManager? = null
+	private var isSyncMode = false
 
 	// registers event handlers
 	fun initialize() {
@@ -81,6 +84,21 @@ class PlayerControlsManager2(mainBinding: MainFragmentBinding) : EventBus.Subscr
 				binding.mainPanel.animateHeight(height.toInt(), 500)
 			}
 		}
+
+		// Sync mode button
+		binding.buttonSyncMode.setOnClickListener {
+			lyricsManager?.toggleSyncMode()
+		}
+
+		// Sync mode cancel button
+		binding.buttonSyncCancel.setOnClickListener {
+			lyricsManager?.cancelSyncChanges()
+		}
+
+		// Sync mode save button
+		binding.buttonSyncSave.setOnClickListener {
+			lyricsManager?.saveSyncChanges()
+		}
 	}
 
 	private fun updateMetadata() {
@@ -115,6 +133,9 @@ class PlayerControlsManager2(mainBinding: MainFragmentBinding) : EventBus.Subscr
 		binding.frameLayoutChapters.post {
 			updateChapters(binding.frameLayoutChapters)
 		}
+		
+		// Update sync mode button visibility when metadata changes
+		updateSyncModeButtonVisibility()
 	}
 
 	private fun updateSeek() {
@@ -153,6 +174,55 @@ class PlayerControlsManager2(mainBinding: MainFragmentBinding) : EventBus.Subscr
 				}
 			}
 		}
+	}
+
+	fun setLyricsManager(lyricsManager: LyricsManager) {
+		this.lyricsManager = lyricsManager
+		
+		// Set up sync mode listener
+		lyricsManager.setSyncModeButtonListener(object : LyricsManager.OnSyncModeButtonListener {
+			override fun onSyncModeToggled(inSyncMode: Boolean) {
+				updateSyncModeUI(inSyncMode, false)
+			}
+			
+			override fun onSyncModeStateChanged(inSyncMode: Boolean, hasUnsavedChanges: Boolean) {
+				updateSyncModeUI(inSyncMode, hasUnsavedChanges)
+			}
+		})
+	}
+	
+	private fun updateSyncModeUI(inSyncMode: Boolean, hasUnsavedChanges: Boolean) {
+		isSyncMode = inSyncMode
+		
+		if (inSyncMode) {
+			// Hide normal buttons, show sync mode buttons
+			binding.buttonAlbumArt.visibility = View.GONE
+			binding.buttonSettings.visibility = View.GONE
+			binding.buttonSyncCancel.visibility = View.VISIBLE
+			binding.buttonSyncSave.visibility = View.VISIBLE
+			
+			// Enable/disable sync buttons based on changes
+			binding.buttonSyncCancel.isEnabled = hasUnsavedChanges
+			binding.buttonSyncSave.isEnabled = hasUnsavedChanges
+			
+			// Show sync mode button only when on lyrics page
+			updateSyncModeButtonVisibility()
+		} else {
+			// Show normal buttons, hide sync mode buttons
+			binding.buttonAlbumArt.visibility = if (State.Track.albumArt != null) View.VISIBLE else View.GONE
+			binding.buttonSettings.visibility = View.VISIBLE
+			binding.buttonSyncCancel.visibility = View.GONE
+			binding.buttonSyncSave.visibility = View.GONE
+			
+			// Hide sync mode button
+			binding.buttonSyncMode.visibility = View.GONE
+		}
+	}
+	
+	private fun updateSyncModeButtonVisibility() {
+		// Show sync mode button only when lyrics are available and on lyrics page
+		val hasLyrics = lyricsManager?.hasLyrics() ?: false
+		binding.buttonSyncMode.visibility = if (hasLyrics && !isSyncMode) View.VISIBLE else View.GONE
 	}
 
 	companion object {

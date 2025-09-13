@@ -28,6 +28,9 @@
 	<string name="previousButtonContentDescription">Previous</string>
 	<string name="playPauseButtonContentDescription">Play/Pause</string>
 	<string name="nextButtonContentDescription">Next</string>
+	<string name="sync_mode">Sync Mode</string>
+	<string name="cancel">Cancel</string>
+	<string name="save">Save</string>
 	<string name="selectedTracks">Play Selected Tracks</string>
 	<string name="backButton">Back</string>
 	<string name="addToSelected">Add To Selected</string>

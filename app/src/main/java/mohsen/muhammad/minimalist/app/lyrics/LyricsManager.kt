@@ -1,9 +1,9 @@
 package mohsen.muhammad.minimalist.app.lyrics
 
 import android.widget.TextView
+import android.widget.Toast
 import androidx.viewpager2.widget.ViewPager2
 import mohsen.muhammad.minimalist.app.player.PlaybackManager
-import mohsen.muhammad.minimalist.core.Moirai
 import mohsen.muhammad.minimalist.core.evt.EventBus
 import mohsen.muhammad.minimalist.data.EventType
 import mohsen.muhammad.minimalist.data.State
@@ -25,6 +25,8 @@ class LyricsManager(
 
     private var lyricsType = LyricsType.NONE
     private var isTrackPlaying = false
+    private var isSyncMode = false
+    private var syncModeButtonListener: OnSyncModeButtonListener? = null
     
     enum class LyricsType {
         NONE,
@@ -103,12 +105,20 @@ class LyricsManager(
                     android.util.Log.d("LyricsManager", "METADATA_UPDATE: isPlaying=${State.isPlaying}, trackPath=${State.Track.path}, title=${State.Track.title}")
                     if (State.isPlaying) {
                         isTrackPlaying = true
+                        // Exit sync mode when track changes
+                        if (isSyncMode) {
+                            exitSyncMode()
+                        }
                         loadLyrics()
                     }
                 }
                 EventType.PLAY_ITEM -> {
                     android.util.Log.d("LyricsManager", "PLAY_ITEM event received")
                     isTrackPlaying = true
+                    // Exit sync mode when track changes
+                    if (isSyncMode) {
+                        exitSyncMode()
+                    }
                     loadLyrics()
                 }
                 EventType.PLAY -> {
@@ -192,6 +202,13 @@ class LyricsManager(
         
         // Set track duration for text scrolling
         lrcView.setTrackDuration(State.Track.duration)
+        
+        // Set sync mode change listener
+        lrcView.setSyncModeChangeListener(object : LrcView.OnSyncModeChangeListener {
+            override fun onSyncModeChange(inSyncMode: Boolean, hasUnsavedChanges: Boolean) {
+                syncModeButtonListener?.onSyncModeStateChanged(inSyncMode, hasUnsavedChanges)
+            }
+        })
 
         when (lyricsType) {
             LyricsType.SYNCED_LYRICS -> {
@@ -237,14 +254,14 @@ class LyricsManager(
     }
     
     private fun updateLyricsPosition() {
-        if (lyricsType == LyricsType.SYNCED_LYRICS && State.isPlaying) {
+        if (lyricsType != LyricsType.NONE && State.isPlaying) {
             val currentPosition = PlaybackManager.getCurrentPosition().toLong()
             lrcView?.updateTime(currentPosition)
 
-            // Schedule next update
+            // Schedule next update (continue even in sync mode for timestamp assignment)
             lrcView?.postDelayed({ updateLyricsPosition() }, 100)
         } else {
-            android.util.Log.d("LyricsManager", "Stopping synced lyrics update: lyricsType=$lyricsType, isPlaying=${State.isPlaying}")
+            android.util.Log.d("LyricsManager", "Stopping lyrics update: lyricsType=$lyricsType, isPlaying=${State.isPlaying}")
         }
     }
     
@@ -263,4 +280,116 @@ class LyricsManager(
      * Get the lyrics settings for configuration
      */
     fun getLyricsSettings(): LyricsSettings? = lyricsSettings
+    
+    /**
+     * Toggle sync mode on/off
+     */
+    fun toggleSyncMode() {
+        android.util.Log.d("LyricsManager", "toggleSyncMode called, current isSyncMode=$isSyncMode")
+        if (isSyncMode) {
+            exitSyncMode()
+        } else {
+            enterSyncMode()
+        }
+    }
+    
+    /**
+     * Enter sync mode
+     */
+    private fun enterSyncMode() {
+        if (lyricsType == LyricsType.NONE) {
+            android.util.Log.d("LyricsManager", "Cannot enter sync mode: no lyrics available")
+            return
+        }
+        
+        android.util.Log.d("LyricsManager", "Entering sync mode")
+        isSyncMode = true
+        lrcView?.enterSyncMode()
+        syncModeButtonListener?.onSyncModeToggled(true)
+    }
+    
+    /**
+     * Exit sync mode
+     */
+    fun exitSyncMode() {
+        android.util.Log.d("LyricsManager", "Exiting sync mode")
+        isSyncMode = false
+        lrcView?.exitSyncMode()
+        syncModeButtonListener?.onSyncModeToggled(false)
+    }
+    
+    /**
+     * Cancel sync mode changes and exit sync mode
+     */
+    fun cancelSyncChanges() {
+        android.util.Log.d("LyricsManager", "Cancelling sync changes and exiting sync mode")
+        lrcView?.cancelSyncChanges()
+        exitSyncMode()
+    }
+    
+    /**
+     * Save sync mode changes
+     */
+    fun saveSyncChanges() {
+        android.util.Log.d("LyricsManager", "Saving sync changes")
+        val lrcView = this.lrcView ?: return
+        
+        if (!lrcView.isSyncMode() || !lrcView.hasUnsavedChanges()) {
+            android.util.Log.d("LyricsManager", "No changes to save")
+            return
+        }
+        
+        val syncedEntries = lrcView.getMetaAndSyncedLrcEntries()
+        if (syncedEntries.isEmpty()) {
+            android.util.Log.d("LyricsManager", "No synced entries to save")
+            return
+        }
+        
+        // Save to file
+        val trackPath = State.Track.path
+        val title = State.Track.title
+        val artist = State.Track.artist
+        
+        val saveResult = LyricUtil.saveLyricsToFile(syncedEntries, trackPath, title, artist)
+        if (saveResult.success) {
+            lrcView.markChangesSaved()
+            // Reload lyrics in view mode to show updated timestamps
+            loadLyrics()
+            android.util.Log.d("LyricsManager", "Sync changes saved successfully")
+            
+            // Show success toast with filename
+            val fileName = saveResult.fileName ?: "lyrics file"
+            Toast.makeText(binding.root.context, "Lyrics saved as $fileName", Toast.LENGTH_SHORT).show()
+        } else {
+            android.util.Log.e("LyricsManager", "Failed to save sync changes")
+            
+            // Show error toast
+            Toast.makeText(binding.root.context, "Failed to save lyrics. Check storage permissions.", Toast.LENGTH_LONG).show()
+        }
+    }
+    
+    /**
+     * Check if currently in sync mode
+     */
+    fun isSyncMode(): Boolean = isSyncMode
+    
+    /**
+     * Check if lyrics are available
+     */
+    fun hasLyrics(): Boolean = lyricsType != LyricsType.NONE
+    
+    /**
+     * Set sync mode button listener
+     */
+    fun setSyncModeButtonListener(listener: OnSyncModeButtonListener?) {
+        syncModeButtonListener = listener
+    }
+    
+    /**
+     * Interface for sync mode button callbacks
+     */
+    interface OnSyncModeButtonListener {
+        fun onSyncModeToggled(inSyncMode: Boolean)
+        fun onSyncModeStateChanged(inSyncMode: Boolean, hasUnsavedChanges: Boolean)
+    }
 }
