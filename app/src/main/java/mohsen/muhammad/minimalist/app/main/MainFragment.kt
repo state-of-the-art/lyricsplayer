@@ -16,7 +16,7 @@ import mohsen.muhammad.minimalist.app.appbar.AppBarManager
 
 import mohsen.muhammad.minimalist.app.lyrics.LyricsManager
 import mohsen.muhammad.minimalist.app.player.PlaybackManager
-import mohsen.muhammad.minimalist.app.player.PlayerControlsManager2
+import mohsen.muhammad.minimalist.app.player.PlayerControlsManager
 import mohsen.muhammad.minimalist.app.settings.SettingsManager
 import mohsen.muhammad.minimalist.core.evt.EventBus
 import mohsen.muhammad.minimalist.data.EventSource
@@ -80,7 +80,7 @@ class MainFragment : Fragment() {
 				appBarManager.initialize()
 
 				// controls
-				val playerControlsManager = PlayerControlsManager2(binding)
+				val playerControlsManager = PlayerControlsManager(binding)
 				playerControlsManager.initialize()
 
 				// settings

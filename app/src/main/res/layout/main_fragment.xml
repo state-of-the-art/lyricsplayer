@@ -28,7 +28,7 @@
 	<!-- Controls -->
 	<include
 		android:id="@+id/layoutControls2"
-		layout="@layout/media_controls_2"
+		layout="@layout/media_controls"
 		android:layout_width="match_parent"
 		android:layout_height="match_parent"
 		android:layout_gravity="bottom"
