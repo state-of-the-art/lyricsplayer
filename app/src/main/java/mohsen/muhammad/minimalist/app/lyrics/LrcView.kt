@@ -647,7 +647,7 @@ class LrcView @JvmOverloads constructor(
     override fun onTouchEvent(event: MotionEvent): Boolean {
         if (event.action == MotionEvent.ACTION_UP || event.action == MotionEvent.ACTION_CANCEL) {
             isTouching = false
-            if (hasLrc() && !isFling) {
+            if (hasLrc() && !isFling && !isSyncMode) {
                 postDelayed(hideTimelineRunnable, TIMELINE_KEEP_TIME)
             }
         }
@@ -662,7 +662,7 @@ class LrcView @JvmOverloads constructor(
 
         if (isFling && scroller?.isFinished == true) {
             isFling = false
-            if (hasLrc() && !isTouching) {
+            if (hasLrc() && !isTouching && !isSyncMode) {
                 postDelayed(hideTimelineRunnable, TIMELINE_KEEP_TIME)
             }
         }

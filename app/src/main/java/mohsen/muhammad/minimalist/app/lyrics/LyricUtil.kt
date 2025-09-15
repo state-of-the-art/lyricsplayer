@@ -100,6 +100,7 @@ object LyricUtil {
             processEntries.addAll(entries)
             val metaEntry = LrcEntryMeta("tool", "rLrcPlay")
             var processed = false
+            var lastTime = 0L
             processEntries.forEachIndexed() { index, entry ->
                 if (entry is LrcEntryMeta) {
                     if (entry.getKey() == "tool") {
@@ -113,8 +114,9 @@ object LyricUtil {
                     var time = entry.getTime()
                     if (time == 0L && index > 0) {
                         // The line was not synced, so increment to +1 sec since the last one
-                        time = entries[index-1].getTime() + 60000
+                        time = lastTime + 1000
                     }
+                    lastTime = 0+time
                     val text = entry.getText()
                     val formattedTime = formatTime(time)
                     android.util.Log.d("LyricUtil", "[$formattedTime] $text")
@@ -126,12 +128,17 @@ object LyricUtil {
 
             // Write LRC format
             saveFile.bufferedWriter().use { writer ->
-                for (entry in processEntries) {
+                processEntries.forEachIndexed() { index, entry ->
                     if (entry is LrcEntryMeta) {
                         writer.write("[${entry.getKey()}:${entry.getValue()}]")
                         writer.newLine()
                     } else if (entry is LrcEntryLine) {
-                        val time = entry.getTime()
+                        var time = entry.getTime()
+                        if (time == 0L && index > 0) {
+                            // The line was not synced, so increment to +1 sec since the last one
+                            time = lastTime + 1000
+                        }
+                        lastTime = 0+time
                         val text = entry.getText()
                         val formattedTime = formatTime(time)
                         writer.write("[$formattedTime] $text")
