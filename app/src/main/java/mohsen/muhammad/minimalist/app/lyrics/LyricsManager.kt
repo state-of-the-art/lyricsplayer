@@ -2,6 +2,7 @@ package mohsen.muhammad.minimalist.app.lyrics
 
 import android.widget.TextView
 import android.widget.Toast
+import androidx.fragment.app.Fragment
 import androidx.viewpager2.widget.ViewPager2
 import mohsen.muhammad.minimalist.app.player.PlaybackManager
 import mohsen.muhammad.minimalist.core.evt.EventBus
@@ -9,11 +10,13 @@ import mohsen.muhammad.minimalist.data.EventType
 import mohsen.muhammad.minimalist.data.State
 import mohsen.muhammad.minimalist.data.SystemEvent
 import mohsen.muhammad.minimalist.databinding.MainFragmentBinding
+import java.io.File
 
 /**
  * Manages lyrics display and integration with the music player
  */
 class LyricsManager(
+    private val fragment: Fragment,
     private val binding: MainFragmentBinding
 ) : EventBus.Subscriber {
     
@@ -22,6 +25,7 @@ class LyricsManager(
     private var noLyricsFoundView: TextView? = null
     private var adapter: ExplorerLyricsAdapter? = null
     private var lyricsSettings: LyricsSettings? = null
+    private var storagePermissionManager: StoragePermissionManager? = null
 
     private var lyricsType = LyricsType.NONE
     private var isTrackPlaying = false
@@ -38,6 +42,9 @@ class LyricsManager(
         EventBus.subscribe(this)
         // Initialize settings with the application context
         lyricsSettings = LyricsSettings(binding.root.context.applicationContext)
+        // Initialize storage permission manager
+        storagePermissionManager = StoragePermissionManager(fragment)
+        storagePermissionManager?.initialize()
         setupViewPager()
     }
     
@@ -345,11 +352,24 @@ class LyricsManager(
             return
         }
         
-        // Save to file
+        // Determine the save location to check permissions
         val trackPath = State.Track.path
         val title = State.Track.title
         val artist = State.Track.artist
         
+        val originalFile = File(trackPath)
+        val originalDir = originalFile.parentFile
+        val trackNameWithoutExtension = originalFile.nameWithoutExtension
+        val saveFile = File(originalDir, "$trackNameWithoutExtension.lrc")
+        
+        // Check permissions before saving
+        storagePermissionManager?.requestWritePermissionIfNeeded(saveFile) {
+            android.util.Log.d("LyricsManager", "We have write permission")
+            performSave(syncedEntries, trackPath, title, artist, lrcView)
+        }
+    }
+    
+    private fun performSave(syncedEntries: List<LrcEntry>, trackPath: String, title: String, artist: String, lrcView: LrcView) {
         val saveResult = LyricUtil.saveLyricsToFile(syncedEntries, trackPath, title, artist)
         if (saveResult.success) {
             lrcView.markChangesSaved()
