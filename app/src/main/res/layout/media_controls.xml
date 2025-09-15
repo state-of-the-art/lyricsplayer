@@ -256,7 +256,7 @@
 		android:visibility="gone"
 		android:tint="@color/mainForeground"
 		android:contentDescription="@string/cancel"
-		android:enabled="false"
+		android:enabled="true"
 		app:layout_constraintEnd_toStartOf="@id/buttonSyncSave"
 		app:layout_constraintBottom_toBottomOf="@id/buttonSyncSave"
 		app:fillColor="@color/mainBackground"

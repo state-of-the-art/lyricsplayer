@@ -373,6 +373,8 @@ class LyricsManager(
         val saveResult = LyricUtil.saveLyricsToFile(syncedEntries, trackPath, title, artist)
         if (saveResult.success) {
             lrcView.markChangesSaved()
+            // Exit sync mode completely after successful save
+            exitSyncMode()
             // Reload lyrics in view mode to show updated timestamps
             loadLyrics()
             android.util.Log.d("LyricsManager", "Sync changes saved successfully")

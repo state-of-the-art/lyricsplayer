@@ -923,6 +923,7 @@ class LrcView @JvmOverloads constructor(
     
     fun enterSyncMode() {
         if (!hasLrc()) return
+        android.util.Log.d("LrcView", "Entering sync mode")
         
         // Store original entries for cancel functionality
         originalLrcEntries.clear()
@@ -958,6 +959,7 @@ class LrcView @JvmOverloads constructor(
     }
     
     fun exitSyncMode() {
+        android.util.Log.d("LrcView", "Exiting sync mode")
         isSyncMode = false
         syncModeCurrentLine = -1
         hasUnsavedChanges = false
@@ -966,8 +968,14 @@ class LrcView @JvmOverloads constructor(
     }
     
     fun cancelSyncChanges() {
+        android.util.Log.d("LrcView", "Pressed cancel")
         if (!isSyncMode) return
-        
+
+        if (!hasUnsavedChanges) {
+            exitSyncMode()
+            return
+        }
+
         // Restore original entries
         lrcEntryList.clear()
         originalLrcEntries.forEach { entry ->

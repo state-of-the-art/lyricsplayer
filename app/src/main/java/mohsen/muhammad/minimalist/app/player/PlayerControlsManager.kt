@@ -158,7 +158,13 @@ class PlayerControlsManager(mainBinding: MainFragmentBinding) : EventBus.Subscri
 			if (data.source == EventSource.CONTROLS) return@post // not interested in events that were sent from here
 
 			when (data.type) {
-				EventType.PLAY, EventType.PLAY_ITEM, EventType.PLAY_NEXT, EventType.PLAY_PREVIOUS, EventType.PLAY_SELECTED -> togglePlayPauseButton(true) // show the pause icon
+				EventType.PLAY, EventType.PLAY_ITEM, EventType.PLAY_NEXT, EventType.PLAY_PREVIOUS, EventType.PLAY_SELECTED -> {
+					togglePlayPauseButton(true) // show the pause icon
+					// Ensure sync mode UI is synchronized with lyrics manager state on track changes
+					if (data.type == EventType.PLAY_ITEM || data.type == EventType.PLAY_NEXT || data.type == EventType.PLAY_PREVIOUS) {
+						syncSyncModeStateWithLyricsManager()
+					}
+				}
 				EventType.PAUSE -> togglePlayPauseButton(false)
 				EventType.METADATA_UPDATE -> updateMetadata()
 				EventType.SEEK_UPDATE -> updateSeek()
@@ -195,7 +201,6 @@ class PlayerControlsManager(mainBinding: MainFragmentBinding) : EventBus.Subscri
 			binding.buttonSyncSave.visibility = View.VISIBLE
 			
 			// Enable/disable sync buttons based on changes
-			binding.buttonSyncCancel.isEnabled = hasUnsavedChanges
 			binding.buttonSyncSave.isEnabled = hasUnsavedChanges
 			
 			// Show sync mode button only when on lyrics page
@@ -208,7 +213,7 @@ class PlayerControlsManager(mainBinding: MainFragmentBinding) : EventBus.Subscri
 			binding.buttonSyncSave.visibility = View.GONE
 			
 			// Hide sync mode button
-			binding.buttonSyncMode.visibility = View.GONE
+			binding.buttonSyncMode.visibility = View.VISIBLE
 		}
 	}
 	
@@ -216,6 +221,20 @@ class PlayerControlsManager(mainBinding: MainFragmentBinding) : EventBus.Subscri
 		// Show sync mode button only when lyrics are available and on lyrics page
 		val hasLyrics = lyricsManager?.hasLyrics() ?: false
 		binding.buttonSyncMode.visibility = if (hasLyrics && !isSyncMode) View.VISIBLE else View.GONE
+	}
+	
+	/**
+	 * Synchronizes the UI sync mode state with the lyrics manager state
+	 * This is needed when track changes cause the lyrics manager to exit sync mode
+	 * but the UI hasn't been updated yet
+	 */
+	private fun syncSyncModeStateWithLyricsManager() {
+		val lyricsManagerSyncMode = lyricsManager?.isSyncMode() ?: false
+		if (isSyncMode != lyricsManagerSyncMode) {
+			// UI is out of sync with lyrics manager, update it
+			android.util.Log.d("PlayerControlsManager", "Syncing UI sync mode state: UI=$isSyncMode, LyricsManager=$lyricsManagerSyncMode")
+			updateSyncModeUI(lyricsManagerSyncMode, false)
+		}
 	}
 
 	companion object {
