@@ -81,6 +81,10 @@ class LrcView @JvmOverloads constructor(
     private var originalLrcEntries = mutableListOf<LrcEntry>()
     private var hasUnsavedChanges = false
     private var onSyncModeChangeListener: OnSyncModeChangeListener? = null
+    private var flashLineIndex = -1
+    private var flashAnimator: ValueAnimator? = null
+    private var flashAlpha = 0f
+    private val flashPaint = Paint()
 
     private val hideTimelineRunnable = Runnable {
         if (hasLrc() && isShowTimeline && !isTextMode) {
@@ -98,6 +102,14 @@ class LrcView @JvmOverloads constructor(
                 removeCallbacks(hideTimelineRunnable)
                 isTouching = true
                 isShowTimeline = true
+                
+                // Show immediate highlight for the tapped line
+                val y = e.y - offset
+                val tappedLine = getTappedLine(y)
+                if (tappedLine >= 0 && tappedLine < lrcEntryList.size) {
+                    showImmediateHighlight(tappedLine)
+                }
+                
                 invalidate()
                 return true
             }
@@ -106,6 +118,11 @@ class LrcView @JvmOverloads constructor(
 
         override fun onScroll(e1: MotionEvent?, e2: MotionEvent, distanceX: Float, distanceY: Float): Boolean {
             if (hasLrc()) {
+                // Cancel highlight when scrolling starts (tap is cancelled)
+                if (flashLineIndex != -1) {
+                    fadeOutHighlight()
+                }
+                
                 // Only allow manual scrolling for LRC mode
                 this@LrcView.offset -= distanceY
                 this@LrcView.offset = Math.min(this@LrcView.offset, getOffset(0))
@@ -141,8 +158,12 @@ class LrcView @JvmOverloads constructor(
                 if (isSyncMode) {
                     // In sync mode, tap to assign timestamp to line
                     if (tappedLine >= 0 && tappedLine < lrcEntryList.size) {
+                        fadeOutHighlight()
                         assignTimestampToLine(tappedLine)
                         return true
+                    } else {
+                        // No valid line tapped, clear highlight
+                        clearHighlight()
                     }
                 } else if (!isTextMode) {
                     // Only allow tap-to-seek for LRC mode, not TXT mode
@@ -154,6 +175,7 @@ class LrcView @JvmOverloads constructor(
                             tappedEntry.getTime()
                         }
                         if (onPlayClickListener?.onPlayClick(tappedLineTime) == true) {
+                            fadeOutHighlight()
                             isShowTimeline = false
                             removeCallbacks(hideTimelineRunnable)
                             currentLine = tappedLine
@@ -161,6 +183,9 @@ class LrcView @JvmOverloads constructor(
                             invalidate()
                             return true
                         }
+                    } else {
+                        // No valid line tapped, clear highlight
+                        clearHighlight()
                     }
                 }
             }
@@ -283,6 +308,11 @@ class LrcView @JvmOverloads constructor(
         countdownPaint.textAlign = Paint.Align.CENTER
         countdownPaint.color = currentTextColor
         countdownPaint.typeface = android.graphics.Typeface.DEFAULT_BOLD
+
+        // Setup flash paint for tap feedback
+        flashPaint.isAntiAlias = true
+        flashPaint.color = currentTextColor
+        flashPaint.style = Paint.Style.FILL
 
         gestureDetector = GestureDetector(context, simpleOnGestureListener)
         try {
@@ -437,6 +467,11 @@ class LrcView @JvmOverloads constructor(
             }
             
             val entry = lrcEntryList[i]
+
+            // Draw flash background if this is the flashing line
+            if (i == flashLineIndex && flashAlpha > 0f) {
+                drawFlashBackground(canvas, entry, y)
+            }
 
             if (entry is LrcEntryWait) {
                 drawWaitEntry(canvas, entry, y)
@@ -637,6 +672,29 @@ class LrcView @JvmOverloads constructor(
         }
     }
 
+    private fun drawFlashBackground(canvas: Canvas, entry: LrcEntry, y: Float) {
+        val lineHeight = entry.getHeight().toFloat()
+        val top = y - (lineHeight / 2)
+        val bottom = y + (lineHeight / 2)
+        val left = lrcPadding
+        val right = width - lrcPadding
+        
+        // Set flash paint alpha based on animation
+        flashPaint.alpha = (flashAlpha * 40).toInt() // Max 80/255 alpha for subtle effect
+        
+        // Draw rounded rectangle background
+        val cornerRadius = 8f
+        canvas.drawRoundRect(
+            left,
+            top,
+            right,
+            bottom,
+            cornerRadius,
+            cornerRadius,
+            flashPaint
+        )
+    }
+
     private fun drawText(canvas: Canvas, staticLayout: StaticLayout, y: Float) {
         canvas.save()
         canvas.translate(lrcPadding, y - (staticLayout.height shr 1))
@@ -647,6 +705,12 @@ class LrcView @JvmOverloads constructor(
     override fun onTouchEvent(event: MotionEvent): Boolean {
         if (event.action == MotionEvent.ACTION_UP || event.action == MotionEvent.ACTION_CANCEL) {
             isTouching = false
+            
+            // Cancel highlight on touch up/cancel if not handled by single tap
+            if (event.action == MotionEvent.ACTION_CANCEL && flashLineIndex != -1) {
+                fadeOutHighlight()
+            }
+            
             if (hasLrc() && !isFling && !isSyncMode) {
                 postDelayed(hideTimelineRunnable, TIMELINE_KEEP_TIME)
             }
@@ -670,6 +734,7 @@ class LrcView @JvmOverloads constructor(
 
     override fun onDetachedFromWindow() {
         removeCallbacks(hideTimelineRunnable)
+        flashAnimator?.cancel()
         super.onDetachedFromWindow()
     }
 
@@ -752,6 +817,9 @@ class LrcView @JvmOverloads constructor(
         totalLinesCount = 0
         lyricsTypeIndicator = ""
         
+        // Reset flash animation
+        clearHighlight()
+        
         // Reset paint text size to ensure proper rendering for next lyrics
         lrcPaint.textSize = normalTextSize
         android.util.Log.d("LrcView", "reset: textSize reset to $normalTextSize")
@@ -777,6 +845,9 @@ class LrcView @JvmOverloads constructor(
     private fun endAnimation() {
         if (animator?.isRunning == true) {
             animator?.end()
+        }
+        if (flashAnimator?.isRunning == true) {
+            flashAnimator?.end()
         }
     }
 
@@ -836,7 +907,7 @@ class LrcView @JvmOverloads constructor(
         for (i in lrcEntryList.indices) {
             val entry = lrcEntryList[i]
             val lineHeight = entry.getHeight().toFloat()
-            val lineCenter = cumulativeHeight + (lineHeight / 2)
+            val lineCenter = cumulativeHeight // + (lineHeight / 2) // Commented to fix tap on line
 
             if (kotlin.math.abs(y - lineCenter) < lineHeight / 2) {
                 return i
@@ -1023,6 +1094,46 @@ class LrcView @JvmOverloads constructor(
     
     fun setSyncModeChangeListener(listener: OnSyncModeChangeListener?) {
         onSyncModeChangeListener = listener
+    }
+    
+    private fun showImmediateHighlight(lineIndex: Int) {
+        if (lineIndex < 0 || lineIndex >= lrcEntryList.size) return
+        
+        // Cancel any existing flash animation
+        flashAnimator?.cancel()
+        
+        flashLineIndex = lineIndex
+        flashAlpha = 1f // Show immediately at full opacity
+        invalidate()
+    }
+    
+    private fun fadeOutHighlight() {
+        if (flashLineIndex == -1) return
+        
+        // Create fade out animation
+        flashAnimator = ValueAnimator.ofFloat(flashAlpha, 0f).apply {
+            duration = 200L // 200ms fade out
+            interpolator = AccelerateDecelerateInterpolator()
+            addUpdateListener { animation ->
+                flashAlpha = animation.animatedValue as Float
+                invalidate()
+            }
+            addListener(object : android.animation.AnimatorListenerAdapter() {
+                override fun onAnimationEnd(animation: android.animation.Animator) {
+                    flashLineIndex = -1
+                    flashAlpha = 0f
+                    invalidate()
+                }
+            })
+        }
+        flashAnimator?.start()
+    }
+    
+    private fun clearHighlight() {
+        flashAnimator?.cancel()
+        flashLineIndex = -1
+        flashAlpha = 0f
+        invalidate()
     }
 
     interface OnPlayClickListener {
