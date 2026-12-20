@@ -21,7 +21,7 @@ object LrcUtils {
     private val PATTERN_PARTY = Pattern.compile("^(?:\\[\\d\\d:\\d\\d\\.\\d{2,3}\\])+(v[1-9]|[cfmg]|\\w{1,2}):(.+)$")
     private val PATTERN_WORD_BEFORE = Pattern.compile("<(\\d\\d:\\d\\d\\.\\d{2,3})>\\s*([^<\\s]+)")
     private val PATTERN_WORD_PAIRED = Pattern.compile("<(\\d\\d:\\d\\d\\.\\d{2,3})>([^<]+)<(\\d\\d:\\d\\d\\.\\d{2,3})>")
-    
+
     /**
      * Parse lyrics from file
      */
@@ -29,12 +29,12 @@ object LrcUtils {
         if (lrcFile == null || !lrcFile.exists()) {
             return null
         }
-        
+
         // Check if this is a text-based lyrics file
         if (LyricUtil.isTextLyricsFile(lrcFile)) {
             return parseTextLyrics(lrcFile)
         }
-        
+
         val lrcEntryList = mutableListOf<LrcEntry>()
         try {
             val br = BufferedReader(
@@ -51,11 +51,11 @@ object LrcUtils {
         } catch (e: IOException) {
             e.printStackTrace()
         }
-        
+
         lrcEntryList.sort()
         return addWaitEntries(lrcEntryList)
     }
-    
+
     /**
      * Parse text-based lyrics (TXT files or non-timestamped LRC files)
      */
@@ -67,7 +67,7 @@ object LrcUtils {
             )
             var line: String?
             var lineIndex = 0
-            
+
             while (br.readLine().also { line = it } != null) {
                 val trimmedLine = line!!.trim()
                 // Keep metadata in special entry
@@ -81,21 +81,21 @@ object LrcUtils {
                 }
             }
             br.close()
-            
+
             return if (txtEntryList.isNotEmpty()) txtEntryList else null
         } catch (e: IOException) {
             e.printStackTrace()
             return null
         }
     }
-    
+
     /**
      * Check if a line is LRC metadata (like [ar:Artist], [ti:Title], etc.)
      */
     private fun isLrcMetadata(line: String): Boolean {
         return PATTERN_METADATA.matcher(line).matches()
     }
-    
+
     /**
      * Parse a single line of lyrics
      */
@@ -334,7 +334,7 @@ object LrcUtils {
     private fun getCleanText(text: String): String {
         return text.replace(Regex("<[^>]+>"), "").trim()
     }
-    
+
     /**
      * Add wait entries for long pauses and intro
      */
@@ -354,7 +354,7 @@ object LrcUtils {
                 toProcessLrcEntries.add(e)
             }
         }
-        
+
         // Calculate pause statistics
         val pauses = mutableListOf<Long>()
         for (i in 1 until toProcessLrcEntries.size) {
@@ -363,36 +363,36 @@ object LrcUtils {
                 pauses.add(pause)
             }
         }
-        
+
         // Calculate mean pause duration
         val meanPause = if (pauses.isNotEmpty()) {
             pauses.sum() / pauses.size
         } else {
-            5000L // Default 5 seconds if no pauses found
+            5 * DateUtils.SECOND_IN_MILLIS // Default 5 seconds if no pauses found
         }
-        
+
         // Threshold for long pauses (5 times the mean, minimum 10 seconds)
         val longPauseThreshold = maxOf(meanPause * 5, 10 * DateUtils.SECOND_IN_MILLIS)
-        
+
         // Add intro wait entry if first lyrics starts after 5 seconds
         val firstLyricsTime = toProcessLrcEntries.first().getTime()
         if (firstLyricsTime > 5 * DateUtils.SECOND_IN_MILLIS) {
             result.add(LrcEntryWait(0L, firstLyricsTime, LrcEntryWait.WaitReason.INTRO))
         }
-        
+
         // Add lyrics and wait entries for long pauses
         for (i in toProcessLrcEntries.indices) {
             result.add(toProcessLrcEntries[i])
-            
+
             // Check if there's a long pause before the next lyrics
             if (i < toProcessLrcEntries.size - 1) {
                 val currentTime = toProcessLrcEntries[i].getTime()
                 val nextTime = toProcessLrcEntries[i + 1].getTime()
                 val pause = nextTime - currentTime
-                
+
                 if (pause >= longPauseThreshold) {
                     result.add(LrcEntryWait(
-                        currentTime + 1000L, // Start wait 1 second after current lyrics
+                        currentTime + 5 * DateUtils.SECOND_IN_MILLIS, // Start wait 5 second after current lyrics
                         nextTime,
                         LrcEntryWait.WaitReason.LONG_PAUSE
                     ))
@@ -402,7 +402,7 @@ object LrcUtils {
 
         return result
     }
-    
+
     /**
      * Format countdown time as seconds
      */

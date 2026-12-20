@@ -28,7 +28,7 @@
 	<string name="previousButtonContentDescription">Previous</string>
 	<string name="playPauseButtonContentDescription">Play/Pause</string>
 	<string name="nextButtonContentDescription">Next</string>
-	<string name="sync_mode">Sync Mode</string>
+	<string name="change_mode">Change Mode</string>
 	<string name="cancel">Cancel</string>
 	<string name="save">Save</string>
 	<string name="selectedTracks">Play Selected Tracks</string>
@@ -55,5 +55,6 @@
 
 	<!-- Lyrics strings -->
 	<string name="no_lyrics_found">No lyrics found</string>
+	<string name="enter_lyrics_here">Enter lyrics here...</string>
 
 </resources>

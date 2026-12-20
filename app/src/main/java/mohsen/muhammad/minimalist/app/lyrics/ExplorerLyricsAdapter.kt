@@ -35,8 +35,9 @@ class ExplorerLyricsAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>(), E
     private var hasLyrics = false
     private var lyricsManager: LyricsManager? = null
     private var explorerViewHolder: ExplorerViewHolder? = null
+    private var lyricsViewHolder: LyricsViewHolder? = null
     private var viewPager: ViewPager2? = null
-    
+
     fun setHasLyrics(hasLyrics: Boolean) {
         val hadLyricsBefore = this.hasLyrics
         this.hasLyrics = hasLyrics
@@ -51,13 +52,17 @@ class ExplorerLyricsAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>(), E
             switchToLyricsPage()
         }
     }
-    
+
     fun setLyricsManager(manager: LyricsManager) {
         this.lyricsManager = manager
     }
 
     fun setViewPager(viewPager: ViewPager2) {
         this.viewPager = viewPager
+    }
+
+    fun setMode(mode: String) {
+        lyricsViewHolder?.setMode(mode)
     }
 
     private fun switchToExplorerPage() {
@@ -83,14 +88,14 @@ class ExplorerLyricsAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>(), E
     fun initialize() {
         EventBus.subscribe(this)
     }
-    
+
     fun cleanup() {
         EventBus.unsubscribe(this)
     }
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
         val inflater = LayoutInflater.from(parent.context)
-        
+
         return when (viewType) {
             EXPLORER_PAGE -> {
                 val binding = PageExplorerBinding.inflate(inflater, parent, false)
@@ -100,7 +105,9 @@ class ExplorerLyricsAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>(), E
             }
             LYRICS_PAGE -> {
                 val binding = PageLyricsBinding.inflate(inflater, parent, false)
-                LyricsViewHolder(binding)
+                val holder = LyricsViewHolder(binding)
+                lyricsViewHolder = holder // Keep reference for event handling
+                holder
             }
             else -> throw IllegalArgumentException("Unknown view type: $viewType")
         }
@@ -116,7 +123,7 @@ class ExplorerLyricsAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>(), E
     override fun getItemCount(): Int = 2
 
     override fun getItemViewType(position: Int): Int = position
-    
+
     override fun receive(data: EventBus.EventData) {
         if (data is SystemEvent) {
             Moirai.MAIN.post {
@@ -150,12 +157,12 @@ class ExplorerLyricsAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>(), E
             val currentDirectory = State.currentDirectory
             val selectedTrack = State.Track.path
             val files = FileCache.getExplorerFilesByDirectory(currentDirectory)
-            
+
             // Create a listener that handles file clicks
             val listener = object : OnListItemInteractionListener<File> {
                 override fun onListItemClick(data: File?, source: Int) {
                     if (data == null) return
-                    
+
                     if (source == ItemType.DIRECTORY) {
                         // Handle directory navigation
                         State.currentDirectory = data
@@ -166,31 +173,31 @@ class ExplorerLyricsAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>(), E
                         State.Track.path = data.absolutePath
                     }
                 }
-                
+
                 override fun onListItemLongClick(data: File?, source: Int) {
                     // Handle long click if needed
                 }
             }
-            
+
             binding.recyclerViewExplorerPage.adapter = ExplorerAdapter(files, selectedTrack, listener)
         }
-        
+
         fun updateSelection(trackPath: String) {
             (binding.recyclerViewExplorerPage.adapter as? ExplorerAdapter)?.updateSelection(trackPath)
         }
-        
+
         fun updateDirectory(directory: File) {
             val files = FileCache.getExplorerFilesByDirectory(directory)
             (binding.recyclerViewExplorerPage.adapter as? ExplorerAdapter)?.update(files)
         }
-        
+
         fun clearFilter() {
             (binding.recyclerViewExplorerPage.adapter as? ExplorerAdapter)?.let { adapter ->
                 adapter.filter("")
                 adapter.notifyDataSetChanged()
             }
         }
-        
+
         fun filter(query: String) {
             (binding.recyclerViewExplorerPage.adapter as? ExplorerAdapter)?.filter(query)
         }
@@ -198,9 +205,40 @@ class ExplorerLyricsAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>(), E
 
     class LyricsViewHolder(private val binding: PageLyricsBinding) : RecyclerView.ViewHolder(binding.root) {
         fun bind(hasLyrics: Boolean, lyricsManager: LyricsManager?) {
-            if (hasLyrics) {
+            // Check current mode
+            val isEditMode = lyricsManager?.isEditMode() ?: false
+
+            // Update mode indicator
+            when {
+                isEditMode -> {
+                    setMode("EDT")
+                }
+            }
+
+            if (isEditMode) {
+                // Show edit mode UI
+                binding.lyricsView.visibility = View.GONE
+                binding.noLyricsFound.visibility = View.GONE
+                binding.editModeScrollView.visibility = View.VISIBLE
+
+                // Set up EditText for proper touch handling
+                binding.editModeTextEditor.apply {
+                    isFocusable = true
+                    isFocusableInTouchMode = true
+                    isClickable = true
+                    isLongClickable = true
+
+                    // Request focus when entering edit mode
+                    requestFocus()
+                }
+
+                // Load current lyrics text into editor if manager is available
+                lyricsManager?.loadLyricsIntoEditor(binding.editModeTextEditor)
+            } else if (hasLyrics) {
+                // Show normal lyrics view
                 binding.lyricsView.visibility = View.VISIBLE
                 binding.noLyricsFound.visibility = View.GONE
+                binding.editModeScrollView.visibility = View.GONE
 
                 // Set up LrcView
                 binding.lyricsView.apply {
@@ -215,9 +253,16 @@ class ExplorerLyricsAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>(), E
                 // Load lyrics if manager is available
                 lyricsManager?.loadLyricsIntoView(binding.lyricsView)
             } else {
+                // Show no lyrics found
                 binding.lyricsView.visibility = View.GONE
                 binding.noLyricsFound.visibility = View.VISIBLE
+                binding.editModeScrollView.visibility = View.GONE
             }
+        }
+
+        fun setMode(mode: String) {
+            android.util.Log.d("ExplorerLyricsAdapter", "Setting mode $mode")
+            binding.modeIndicator.text = mode
         }
     }
 }

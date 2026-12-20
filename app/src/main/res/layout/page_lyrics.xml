@@ -32,4 +32,46 @@
         android:textColor="@color/explorerForegroundLight"
         android:visibility="gone" />
 
+    <!-- Edit Mode Text Editor -->
+    <ScrollView
+        android:id="@+id/editModeScrollView"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:visibility="gone"
+        android:padding="@dimen/spacingMedium">
+
+        <EditText
+            android:id="@+id/editModeTextEditor"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="@android:color/transparent"
+            android:textSize="@dimen/textLarge"
+            android:textColor="@color/mainForeground"
+            android:textColorHint="@color/explorerForegroundLight"
+            android:hint="@string/enter_lyrics_here"
+            android:gravity="start|top"
+            android:inputType="textMultiLine|textCapSentences"
+            android:scrollbars="vertical"
+            android:minLines="20"
+            android:lineSpacingExtra="@dimen/spacingSmall"
+            android:focusable="true"
+            android:focusableInTouchMode="true"
+            android:clickable="true"
+            android:longClickable="true"
+            android:textIsSelectable="true" />
+
+    </ScrollView>
+
+    <!-- Mode Indicator -->
+    <TextView
+        android:id="@+id/modeIndicator"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top|end"
+        android:layout_margin="@dimen/spacingMedium"
+        android:background="@android:color/transparent"
+        android:textSize="@dimen/textMedium"
+        android:textColor="@color/mainForeground"
+        android:alpha="0.8" />
+
 </FrameLayout>

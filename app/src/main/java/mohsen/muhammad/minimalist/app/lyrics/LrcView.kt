@@ -36,6 +36,8 @@ class LrcView @JvmOverloads constructor(
         private const val TXT_TEXT_SIZE_FACTOR = 0.7f // TXT mode uses 70% of normal text size
     }
 
+    private var lyricsManager: LyricsManager? = null
+
     private val lrcEntryList = mutableListOf<LrcEntry>()
     private val metadataEntryList = mutableListOf<LrcEntryMeta>()
     private val lrcPaint = TextPaint()
@@ -75,7 +77,6 @@ class LrcView @JvmOverloads constructor(
     private var isTextMode = false
     private var totalLinesCount = 0
     private var trackDuration = 0L
-    private var lyricsTypeIndicator = ""
     private var isSyncMode = false
     private var syncModeCurrentLine = -1
     private var originalLrcEntries = mutableListOf<LrcEntry>()
@@ -85,6 +86,10 @@ class LrcView @JvmOverloads constructor(
     private var flashAnimator: ValueAnimator? = null
     private var flashAlpha = 0f
     private val flashPaint = Paint()
+
+    fun setLyricsManager(manager: LyricsManager) {
+        this.lyricsManager = manager
+    }
 
     private val hideTimelineRunnable = Runnable {
         if (hasLrc() && isShowTimeline && !isTextMode) {
@@ -102,14 +107,14 @@ class LrcView @JvmOverloads constructor(
                 removeCallbacks(hideTimelineRunnable)
                 isTouching = true
                 isShowTimeline = true
-                
+
                 // Show immediate highlight for the tapped line
                 val y = e.y - offset
                 val tappedLine = getTappedLine(y)
                 if (tappedLine >= 0 && tappedLine < lrcEntryList.size) {
                     showImmediateHighlight(tappedLine)
                 }
-                
+
                 invalidate()
                 return true
             }
@@ -122,7 +127,7 @@ class LrcView @JvmOverloads constructor(
                 if (flashLineIndex != -1) {
                     fadeOutHighlight()
                 }
-                
+
                 // Only allow manual scrolling for LRC mode
                 this@LrcView.offset -= distanceY
                 this@LrcView.offset = Math.min(this@LrcView.offset, getOffset(0))
@@ -154,7 +159,7 @@ class LrcView @JvmOverloads constructor(
             if (hasLrc() && onPlayClickListener != null) {
                 val y = e.y - offset
                 val tappedLine = getTappedLine(y)
-                
+
                 if (isSyncMode) {
                     // In sync mode, tap to assign timestamp to line
                     if (tappedLine >= 0 && tappedLine < lrcEntryList.size) {
@@ -217,7 +222,7 @@ class LrcView @JvmOverloads constructor(
         // Read attributes
         if (attrs != null) {
             val typedArray = context.obtainStyledAttributes(attrs, R.styleable.LrcView)
-            
+
             currentTextSize = typedArray.getDimension(R.styleable.LrcView_lrcTextSize, defaultTextSize)
             normalTextSize = typedArray.getDimension(R.styleable.LrcView_lrcNormalTextSize, currentTextSize)
             dividerHeight = typedArray.getDimension(R.styleable.LrcView_lrcDividerHeight, defaultDividerHeight)
@@ -229,25 +234,25 @@ class LrcView @JvmOverloads constructor(
             timeTextColor = typedArray.getColor(R.styleable.LrcView_lrcTimeTextColor, defaultTimeTextColor)
             this.defaultLabel = typedArray.getString(R.styleable.LrcView_lrcLabel) ?: defaultLabel
             lrcPadding = typedArray.getDimension(R.styleable.LrcView_lrcPadding, defaultPadding)
-            
+
             val gravity = typedArray.getInt(R.styleable.LrcView_lrcTextGravity, 0)
             textGravity = when (gravity) {
                 1 -> LrcEntryLine.GRAVITY_LEFT
                 2 -> LrcEntryLine.GRAVITY_RIGHT
                 else -> LrcEntryLine.GRAVITY_CENTER
             }
-            
+
             val timelineHeight = typedArray.getDimension(R.styleable.LrcView_lrcTimelineHeight, defaultTimelineHeight)
             val timeTextSize = typedArray.getDimension(R.styleable.LrcView_lrcTimeTextSize, defaultTimeTextSize)
-            
-            playDrawable = typedArray.getDrawable(R.styleable.LrcView_lrcPlayDrawable) 
+
+            playDrawable = typedArray.getDrawable(R.styleable.LrcView_lrcPlayDrawable)
                 ?: ContextCompat.getDrawable(context, R.drawable.ic_play_arrow_24dp)
-            
+
             drawableWidth = defaultDrawableWidth
             timeTextWidth = defaultTimeWidth
-            
+
             typedArray.recycle()
-            
+
             // Set up paints with the loaded values
             setupPaints(timelineHeight, timeTextSize)
         } else {
@@ -270,12 +275,12 @@ class LrcView @JvmOverloads constructor(
             playDrawable = ContextCompat.getDrawable(context, R.drawable.ic_play_arrow_24dp)
             drawableWidth = defaultDrawableWidth
             timeTextWidth = defaultTimeWidth
-            
+
             // Set up paints with the default values
             setupPaints(timelineHeight, timeTextSize)
         }
     }
-    
+
     private fun setupPaints(timelineHeight: Float, timeTextSize: Float) {
         lrcPaint.isAntiAlias = true
         lrcPaint.textSize = currentTextSize
@@ -287,22 +292,22 @@ class LrcView @JvmOverloads constructor(
         timePaint.strokeWidth = timelineHeight
         timePaint.strokeCap = Paint.Cap.ROUND
         timeFontMetrics = timePaint.fontMetrics
-        
+
         // Setup wait indicator paints
         waitPaint.isAntiAlias = true
         waitPaint.textSize = normalTextSize * 0.8f
         waitPaint.textAlign = Paint.Align.CENTER
         waitPaint.color = normalTextColor
-        
+
         progressPaint.isAntiAlias = true
         progressPaint.color = currentTextColor
         progressPaint.style = Paint.Style.FILL
-        
+
         progressBackgroundPaint.isAntiAlias = true
         progressBackgroundPaint.color = normalTextColor
         progressBackgroundPaint.alpha = 60 // 25% opacity
         progressBackgroundPaint.style = Paint.Style.FILL
-        
+
         countdownPaint.isAntiAlias = true
         countdownPaint.textSize = normalTextSize * 1.2f
         countdownPaint.textAlign = Paint.Align.CENTER
@@ -396,13 +401,13 @@ class LrcView @JvmOverloads constructor(
             if (!hasLrc()) {
                 return@runOnUi
             }
-            
+
             if (isSyncMode) {
                 // In sync mode, don't auto-scroll or change current line
                 invalidate()
                 return@runOnUi
             }
-            
+
             // Use TXT mode scrolling logic if in text mode
             if (isTextMode) {
                 // Calculate scroll offset based on track progress (not line-based)
@@ -465,7 +470,7 @@ class LrcView @JvmOverloads constructor(
             if (i > 0) {
                 y += ((lrcEntryList[i - 1].getHeight() + lrcEntryList[i].getHeight()) shr 1) + dividerHeight
             }
-            
+
             val entry = lrcEntryList[i]
 
             // Draw flash background if this is the flashing line
@@ -481,14 +486,8 @@ class LrcView @JvmOverloads constructor(
                 drawLrcEntry(canvas, entry, i, y)
             }
         }
-        
-        canvas.restore()
 
-        // Draw lyrics type indicator in top right corner AFTER restoring canvas (fixed position)
-        val indicatorText = if (isSyncMode) "SNK" else lyricsTypeIndicator
-        if (indicatorText.isNotEmpty()) {
-            drawLyricsTypeIndicator(canvas, indicatorText)
-        }
+        canvas.restore()
     }
 
     private fun drawLrcEntry(canvas: Canvas, entry: LrcEntryLine, index: Int, y: Float) {
@@ -502,7 +501,7 @@ class LrcView @JvmOverloads constructor(
             // Handle regular LrcEntry
             val isCurrentInSyncMode = isSyncMode && index == syncModeCurrentLine
             val isCurrentInNormalMode = !isSyncMode && index <= currentLine
-            
+
             lrcPaint.color = if (isCurrentInSyncMode || isCurrentInNormalMode) {
                 currentTextColor
             } else {
@@ -572,11 +571,11 @@ class LrcView @JvmOverloads constructor(
             )
         }
     }
-    
+
     private fun drawTxtEntry(canvas: Canvas, entry: LrcEntryTxt, index: Int, y: Float) {
         // Use significantly smaller text size for TXT mode (non-timestamped lyrics)
         lrcPaint.textSize = normalTextSize * TXT_TEXT_SIZE_FACTOR
-        
+
         // For text mode, use consistent color for all lines (no current line highlighting)
         lrcPaint.color = normalTextColor
 
@@ -584,37 +583,18 @@ class LrcView @JvmOverloads constructor(
             drawText(canvas, staticLayout, y)
         }
     }
-    
-    private fun drawLyricsTypeIndicator(canvas: Canvas, text: String) {
-        // Set up paint for the indicator
-        val indicatorPaint = TextPaint().apply {
-            isAntiAlias = true
-            textSize = normalTextSize * 0.7f
-            textAlign = Paint.Align.RIGHT
-            color = if (isSyncMode) currentTextColor else normalTextColor
-            alpha = if (isSyncMode) 255 else 180 // Full opacity in sync mode
-        }
-        
-        // Calculate position in top right corner
-        val padding = lrcPadding
-        val x = width - padding
-        val y = padding + indicatorPaint.textSize
-        
-        // Draw the indicator
-        canvas.drawText(text, x, y, indicatorPaint)
-    }
-    
+
     private fun drawWaitEntry(canvas: Canvas, lrcEntryWait: LrcEntryWait, y: Float) {
         val isActive = lrcEntryWait.isActive(currentPlayTime)
         val progress = lrcEntryWait.getProgress(currentPlayTime)
         val remainingTime = lrcEntryWait.getRemainingTime(currentPlayTime)
-        
+
         // Draw wait text
         waitPaint.color = if (isActive) currentTextColor else normalTextColor
         lrcEntryWait.getStaticLayout()?.let { staticLayout ->
             drawText(canvas, staticLayout, y - 30) // Offset up for progress bar space
         }
-        
+
         if (isActive || progress > 0) {
             // Progress bar dimensions
             val progressBarWidth = getLrcWidth() - (lrcPadding * 2)
@@ -622,7 +602,7 @@ class LrcView @JvmOverloads constructor(
             val progressBarY = y + 10f
             val progressBarLeft = lrcPadding
             val progressBarRight = progressBarLeft + progressBarWidth
-            
+
             // Draw progress bar background
             canvas.drawRoundRect(
                 progressBarLeft,
@@ -633,7 +613,7 @@ class LrcView @JvmOverloads constructor(
                 progressBarHeight / 2,
                 progressBackgroundPaint
             )
-            
+
             // Draw progress bar fill
             val fillWidth = progressBarWidth * progress
             if (fillWidth > 0) {
@@ -647,7 +627,7 @@ class LrcView @JvmOverloads constructor(
                     progressPaint
                 )
             }
-            
+
             // Draw vertical end line
             val endLineX = progressBarRight
             canvas.drawLine(
@@ -657,7 +637,7 @@ class LrcView @JvmOverloads constructor(
                 progressBarY + progressBarHeight * 2,
                 progressPaint
             )
-            
+
             // Draw countdown if active
             if (isActive && remainingTime > 0) {
                 val countdownText = LrcUtils.formatCountdown(remainingTime)
@@ -678,10 +658,10 @@ class LrcView @JvmOverloads constructor(
         val bottom = y + (lineHeight / 2)
         val left = lrcPadding
         val right = width - lrcPadding
-        
+
         // Set flash paint alpha based on animation
         flashPaint.alpha = (flashAlpha * 40).toInt() // Max 80/255 alpha for subtle effect
-        
+
         // Draw rounded rectangle background
         val cornerRadius = 8f
         canvas.drawRoundRect(
@@ -705,12 +685,12 @@ class LrcView @JvmOverloads constructor(
     override fun onTouchEvent(event: MotionEvent): Boolean {
         if (event.action == MotionEvent.ACTION_UP || event.action == MotionEvent.ACTION_CANCEL) {
             isTouching = false
-            
+
             // Cancel highlight on touch up/cancel if not handled by single tap
             if (event.action == MotionEvent.ACTION_CANCEL && flashLineIndex != -1) {
                 fadeOutHighlight()
             }
-            
+
             if (hasLrc() && !isFling && !isSyncMode) {
                 postDelayed(hideTimelineRunnable, TIMELINE_KEEP_TIME)
             }
@@ -756,10 +736,10 @@ class LrcView @JvmOverloads constructor(
 
             if (isTextMode) {
                 totalLinesCount = entryList.size
-                lyricsTypeIndicator = "TXT"
+                lyricsManager?.setMode("TXT")
                 android.util.Log.d("LrcView", "Text mode detected: totalLines=$totalLinesCount")
             } else {
-                lyricsTypeIndicator = "LRC"
+                lyricsManager?.setMode("LRC")
                 isTextMode = false
                 android.util.Log.d("LrcView", "LRC mode detected")
             }
@@ -815,11 +795,10 @@ class LrcView @JvmOverloads constructor(
         currentLine = 0
         isTextMode = false
         totalLinesCount = 0
-        lyricsTypeIndicator = ""
-        
+
         // Reset flash animation
         clearHighlight()
-        
+
         // Reset paint text size to ensure proper rendering for next lyrics
         lrcPaint.textSize = normalTextSize
         android.util.Log.d("LrcView", "reset: textSize reset to $normalTextSize")
@@ -857,7 +836,7 @@ class LrcView @JvmOverloads constructor(
         while (left <= right) {
             val middle = (left + right) / 2
             if (middle >= lrcEntryList.size) break
-            
+
             val middleTime = lrcEntryList[middle].getTime()
 
             if (time < middleTime) {
@@ -874,7 +853,7 @@ class LrcView @JvmOverloads constructor(
 
     private fun getOffset(line: Int): Float {
         if (line >= lrcEntryList.size) return 0f
-        
+
         if (lrcEntryList[line].getOffset() == Float.MIN_VALUE) {
             var offset = (height / 2).toFloat()
             for (i in 1..line) {
@@ -916,40 +895,40 @@ class LrcView @JvmOverloads constructor(
         }
         return -1
     }
-    
+
     private fun calculateTextScrollOffset(time: Long): Float {
         val centerY = (height / 3).toFloat()
-        
+
         if (totalLinesCount == 0 || trackDuration == 0L) {
             return centerY // Start showing first lines at center
         }
-        
+
         if (trackDuration <= 0) {
             return centerY
         }
-        
+
         // Calculate total content height
         val totalContentHeight = calculateTotalContentHeight()
-        
+
         // Only scroll if content is larger than view height
         if (totalContentHeight <= height) {
             android.util.Log.d("LrcView", "calculateTextScrollOffset: Content fits in view - contentHeight=$totalContentHeight, viewHeight=$height")
             return centerY // No need to scroll
         }
-        
+
         // Calculate how much we should scroll based on progress
         val progress = time.toFloat() / trackDuration.toFloat()
-        
+
         // Maximum scroll distance: from showing first lines to showing last lines
         val maxScrollDistance = totalContentHeight - centerY
         val scrollAmount = progress * maxScrollDistance
-        
+
         // Start from center position and gradually scroll up (negative offset)
         val result = centerY - scrollAmount
 
         return result
     }
-    
+
     private fun calculateTotalContentHeight(): Float {
         var totalHeight = 0f
         for (i in lrcEntryList.indices) {
@@ -960,42 +939,42 @@ class LrcView @JvmOverloads constructor(
         }
         return totalHeight
     }
-    
+
     fun setTrackDuration(duration: Long) {
         trackDuration = duration
     }
-    
+
     private fun assignTimestampToLine(lineIndex: Int) {
         if (lineIndex < 0 || lineIndex >= lrcEntryList.size) return
-        
+
         val entry = lrcEntryList[lineIndex]
         if (entry !is LrcEntryLine) return
-        
+
         // Create a new entry with the current timestamp
         val newEntry = LrcEntryLine(currentPlayTime, entry.getText())
         lrcEntryList[lineIndex] = newEntry
-        
+
         // Re-initialize the entry
         lrcPaint.textSize = normalTextSize
         newEntry.init(lrcPaint, getLrcWidth().toInt(), textGravity)
-        
+
         // Update sync mode state
         syncModeCurrentLine = lineIndex
         hasUnsavedChanges = true
-        
+
         // Scroll to the tapped line
         smoothScrollTo(lineIndex)
-        
+
         // Notify listener about changes
         onSyncModeChangeListener?.onSyncModeChange(true, hasUnsavedChanges)
-        
+
         invalidate()
     }
-    
+
     fun enterSyncMode() {
         if (!hasLrc()) return
         android.util.Log.d("LrcView", "Entering sync mode")
-        
+
         // Store original entries for cancel functionality
         originalLrcEntries.clear()
         lrcEntryList.forEach { entry ->
@@ -1005,11 +984,11 @@ class LrcView @JvmOverloads constructor(
                 originalLrcEntries.add(entry)
             }
         }
-        
+
         isSyncMode = true
         syncModeCurrentLine = -1
         hasUnsavedChanges = false
-        
+
         // Convert TXT entries to LRC entries with timestamp 0
         if (isTextMode) {
             val newEntries = mutableListOf<LrcEntry>()
@@ -1024,11 +1003,11 @@ class LrcView @JvmOverloads constructor(
             lrcEntryList.addAll(newEntries)
             initEntryList()
         }
-        
+
         onSyncModeChangeListener?.onSyncModeChange(true, hasUnsavedChanges)
         invalidate()
     }
-    
+
     fun exitSyncMode() {
         android.util.Log.d("LrcView", "Exiting sync mode")
         isSyncMode = false
@@ -1037,7 +1016,7 @@ class LrcView @JvmOverloads constructor(
         onSyncModeChangeListener?.onSyncModeChange(false, hasUnsavedChanges)
         invalidate()
     }
-    
+
     fun cancelSyncChanges() {
         android.util.Log.d("LrcView", "Pressed cancel")
         if (!isSyncMode) return
@@ -1056,24 +1035,24 @@ class LrcView @JvmOverloads constructor(
                 lrcEntryList.add(entry)
             }
         }
-        
+
         initEntryList()
         syncModeCurrentLine = -1
         hasUnsavedChanges = false
         onSyncModeChangeListener?.onSyncModeChange(true, hasUnsavedChanges)
         invalidate()
     }
-    
+
     fun getMetaAndSyncedLrcEntries(): List<LrcEntry> {
         val result = mutableListOf<LrcEntry>()
         result.addAll(metadataEntryList)
         result.addAll(lrcEntryList.filterIsInstance<LrcEntryLine>())
         return result
     }
-    
+
     fun markChangesSaved() {
         if (!isSyncMode) return
-        
+
         // Update original entries with current state
         originalLrcEntries.clear()
         lrcEntryList.forEach { entry ->
@@ -1083,33 +1062,33 @@ class LrcView @JvmOverloads constructor(
                 originalLrcEntries.add(entry)
             }
         }
-        
+
         hasUnsavedChanges = false
         onSyncModeChangeListener?.onSyncModeChange(true, hasUnsavedChanges)
     }
-    
+
     fun isSyncMode(): Boolean = isSyncMode
-    
+
     fun hasUnsavedChanges(): Boolean = hasUnsavedChanges
-    
+
     fun setSyncModeChangeListener(listener: OnSyncModeChangeListener?) {
         onSyncModeChangeListener = listener
     }
-    
+
     private fun showImmediateHighlight(lineIndex: Int) {
         if (lineIndex < 0 || lineIndex >= lrcEntryList.size) return
-        
+
         // Cancel any existing flash animation
         flashAnimator?.cancel()
-        
+
         flashLineIndex = lineIndex
         flashAlpha = 1f // Show immediately at full opacity
         invalidate()
     }
-    
+
     private fun fadeOutHighlight() {
         if (flashLineIndex == -1) return
-        
+
         // Create fade out animation
         flashAnimator = ValueAnimator.ofFloat(flashAlpha, 0f).apply {
             duration = 200L // 200ms fade out
@@ -1128,7 +1107,7 @@ class LrcView @JvmOverloads constructor(
         }
         flashAnimator?.start()
     }
-    
+
     private fun clearHighlight() {
         flashAnimator?.cancel()
         flashLineIndex = -1
@@ -1139,7 +1118,7 @@ class LrcView @JvmOverloads constructor(
     interface OnPlayClickListener {
         fun onPlayClick(time: Long): Boolean
     }
-    
+
     interface OnSyncModeChangeListener {
         fun onSyncModeChange(inSyncMode: Boolean, hasUnsavedChanges: Boolean)
     }

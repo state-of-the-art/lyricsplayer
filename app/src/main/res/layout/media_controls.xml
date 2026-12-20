@@ -249,7 +249,7 @@
 
 	<!-- Cancel button for sync mode -->
 	<mohsen.muhammad.minimalist.core.ExtendedImageButton
-		android:id="@+id/buttonSyncCancel"
+		android:id="@+id/buttonChangeCancel"
 		android:src="@drawable/ic_close"
 		style="@style/floatingButtonOmniStyle2"
 		android:layout_marginEnd="@dimen/spacingMediumLarge"
@@ -257,15 +257,15 @@
 		android:tint="@color/mainForeground"
 		android:contentDescription="@string/cancel"
 		android:enabled="true"
-		app:layout_constraintEnd_toStartOf="@id/buttonSyncSave"
-		app:layout_constraintBottom_toBottomOf="@id/buttonSyncSave"
+		app:layout_constraintEnd_toStartOf="@id/buttonChangeSave"
+		app:layout_constraintBottom_toBottomOf="@id/buttonChangeSave"
 		app:fillColor="@color/mainBackground"
 		app:cornerRadius="@dimen/cornerRadiusLarge"
 		/>
 
 	<!-- Save button for sync mode -->
 	<mohsen.muhammad.minimalist.core.ExtendedImageButton
-		android:id="@+id/buttonSyncSave"
+		android:id="@+id/buttonChangeSave"
 		android:src="@drawable/ic_save"
 		style="@style/floatingButtonOmniStyle2"
 		android:layout_marginTop="@dimen/spacingMedium"
@@ -296,14 +296,14 @@
 
 	<!-- sync mode toggle -->
 	<mohsen.muhammad.minimalist.core.ExtendedImageButton
-		android:id="@+id/buttonSyncMode"
+		android:id="@+id/buttonChangeMode"
 		android:src="@drawable/ic_edit"
 		style="@style/floatingButtonOmniStyle2"
 		android:layout_marginTop="@dimen/spacingMedium"
 		android:layout_marginStart="@dimen/spacingMediumLarge"
 		android:padding="@dimen/spacingExtraMedium"
 		android:tint="@color/mainForeground"
-		android:contentDescription="@string/sync_mode"
+		android:contentDescription="@string/change_mode"
 		android:visibility="gone"
 		app:layout_constraintStart_toEndOf="@id/buttonSearch"
 		app:layout_constraintTop_toBottomOf="@id/mainPanel"

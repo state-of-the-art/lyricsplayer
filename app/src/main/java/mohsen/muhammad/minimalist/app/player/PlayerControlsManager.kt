@@ -86,17 +86,17 @@ class PlayerControlsManager(mainBinding: MainFragmentBinding) : EventBus.Subscri
 		}
 
 		// Sync mode button
-		binding.buttonSyncMode.setOnClickListener {
+		binding.buttonChangeMode.setOnClickListener {
 			lyricsManager?.toggleSyncMode()
 		}
 
 		// Sync mode cancel button
-		binding.buttonSyncCancel.setOnClickListener {
+		binding.buttonChangeCancel.setOnClickListener {
 			lyricsManager?.cancelSyncChanges()
 		}
 
 		// Sync mode save button
-		binding.buttonSyncSave.setOnClickListener {
+		binding.buttonChangeSave.setOnClickListener {
 			lyricsManager?.saveSyncChanges()
 		}
 	}
@@ -126,9 +126,6 @@ class PlayerControlsManager(mainBinding: MainFragmentBinding) : EventBus.Subscri
 				binding.mainPanel.animateHeight(it.resources.getDimension(R.dimen.albumArtCollapsedHeight).toInt(), ALBUM_ART_ANIM_DURATION)
 			}
 		}
-		
-		// Update sync mode button visibility when metadata changes
-		updateSyncModeButtonVisibility()
 	}
 
 	private fun updateSeek() {
@@ -179,12 +176,12 @@ class PlayerControlsManager(mainBinding: MainFragmentBinding) : EventBus.Subscri
 		this.lyricsManager = lyricsManager
 		
 		// Set up sync mode listener
-		lyricsManager.setSyncModeButtonListener(object : LyricsManager.OnSyncModeButtonListener {
-			override fun onSyncModeToggled(inSyncMode: Boolean) {
+		lyricsManager.setChangeModeButtonListener(object : LyricsManager.OnChangeModeButtonListener {
+			override fun onChangeModeToggled(inSyncMode: Boolean) {
 				updateSyncModeUI(inSyncMode, false)
 			}
 			
-			override fun onSyncModeStateChanged(inSyncMode: Boolean, hasUnsavedChanges: Boolean) {
+			override fun onChangeModeStateChanged(inSyncMode: Boolean, hasUnsavedChanges: Boolean) {
 				updateSyncModeUI(inSyncMode, hasUnsavedChanges)
 			}
 		})
@@ -194,33 +191,28 @@ class PlayerControlsManager(mainBinding: MainFragmentBinding) : EventBus.Subscri
 		isSyncMode = inSyncMode
 		
 		if (inSyncMode) {
-			// Hide normal buttons, show sync mode buttons
+			// Hide normal buttons, show sync/edit mode buttons
 			binding.buttonAlbumArt.visibility = View.GONE
 			binding.buttonSettings.visibility = View.GONE
-			binding.buttonSyncCancel.visibility = View.VISIBLE
-			binding.buttonSyncSave.visibility = View.VISIBLE
+			binding.buttonChangeCancel.visibility = View.VISIBLE
+			binding.buttonChangeSave.visibility = View.VISIBLE
 			
-			// Enable/disable sync buttons based on changes
-			binding.buttonSyncSave.isEnabled = hasUnsavedChanges
-			
-			// Show sync mode button only when on lyrics page
-			updateSyncModeButtonVisibility()
+			// Enable/disable save button based on changes (for sync mode) or always enabled (for edit mode)
+			val isEditMode = lyricsManager?.isEditMode() ?: false
+			binding.buttonChangeSave.isEnabled = hasUnsavedChanges || isEditMode
 		} else {
-			// Show normal buttons, hide sync mode buttons
+			// Show normal buttons, hide sync/edit mode buttons
 			binding.buttonAlbumArt.visibility = if (State.Track.albumArt != null) View.VISIBLE else View.GONE
 			binding.buttonSettings.visibility = View.VISIBLE
-			binding.buttonSyncCancel.visibility = View.GONE
-			binding.buttonSyncSave.visibility = View.GONE
-			
-			// Hide sync mode button
-			binding.buttonSyncMode.visibility = View.VISIBLE
+			binding.buttonChangeCancel.visibility = View.GONE
+			binding.buttonChangeSave.visibility = View.GONE
 		}
 	}
 	
-	private fun updateSyncModeButtonVisibility() {
-		// Show sync mode button only when lyrics are available and on lyrics page
-		val hasLyrics = lyricsManager?.hasLyrics() ?: false
-		binding.buttonSyncMode.visibility = if (hasLyrics && !isSyncMode) View.VISIBLE else View.GONE
+	fun updateChangeModeButtonVisibility() {
+		// Show change mode button only when lyrics are available and on lyrics page
+		val lyricsVisible = lyricsManager?.isLyricsPageVisible() ?: false
+		binding.buttonChangeMode.visibility = if (lyricsVisible) View.VISIBLE else View.GONE
 	}
 	
 	/**

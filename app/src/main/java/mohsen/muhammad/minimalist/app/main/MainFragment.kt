@@ -89,7 +89,7 @@ class MainFragment : Fragment() {
 
 				// lyrics
 				val lyricsManager = LyricsManager(this, binding)
-				lyricsManager.initialize()
+				lyricsManager.initialize(playerControlsManager)
 				
 				// Connect lyrics manager to controls
 				playerControlsManager.setLyricsManager(lyricsManager)
