@@ -8,7 +8,7 @@
 	android:background="@drawable/background_app"
 	>
 
-	<!-- ViewPager2 for Explorer and Lyrics -->
+	<!-- The explorer, and the lyrics, one page at a time (see PagesLayout) -->
 	<androidx.viewpager2.widget.ViewPager2
 		android:id="@+id/viewPagerExplorerLyrics"
 		android:layout_width="match_parent"
@@ -18,6 +18,45 @@
 		android:paddingTop="80dp"
 		android:paddingBottom="92dp"
 		/>
+
+	<!-- ...or side by side, when the window is wide enough for both (an unfolded phone, a tablet) -->
+	<LinearLayout
+		android:id="@+id/panes"
+		android:layout_width="match_parent"
+		android:layout_height="match_parent"
+		android:layout_marginBottom="64dp"
+		android:paddingBottom="92dp"
+		android:orientation="horizontal"
+		android:baselineAligned="false"
+		android:visibility="gone"
+		>
+
+		<!-- (the breadcrumb bar is over this one) -->
+		<FrameLayout
+			android:id="@+id/paneExplorer"
+			android:layout_width="0dp"
+			android:layout_height="match_parent"
+			android:layout_weight="1"
+			android:paddingTop="80dp"
+			/>
+
+		<View
+			android:id="@+id/paneDivider"
+			android:layout_width="1dp"
+			android:layout_height="match_parent"
+			android:layout_marginTop="@dimen/spacingLarge"
+			android:background="@color/multiSelectBorder"
+			/>
+
+		<FrameLayout
+			android:id="@+id/paneLyrics"
+			android:layout_width="0dp"
+			android:layout_height="match_parent"
+			android:layout_weight="1"
+			android:paddingTop="@dimen/spacingLarge"
+			/>
+
+	</LinearLayout>
 
 	<!-- Breadcrumb bar -->
 	<include

@@ -3,6 +3,7 @@ package mohsen.muhammad.minimalist.app.main
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
@@ -14,7 +15,6 @@ import androidx.core.content.ContextCompat
 import androidx.fragment.app.Fragment
 import mohsen.muhammad.minimalist.app.appbar.AppBarManager
 import mohsen.muhammad.minimalist.app.explorer.ExplorerManager
-import mohsen.muhammad.minimalist.app.lyrics.ExplorerLyricsAdapter
 import mohsen.muhammad.minimalist.app.lyrics.LyricsManager
 import mohsen.muhammad.minimalist.app.lyrics.StoragePermissionManager
 import mohsen.muhammad.minimalist.app.player.PlaybackManager
@@ -44,6 +44,7 @@ class MainFragment : Fragment() {
 	private var settingsManager: SettingsManager? = null
 	private var explorerManager: ExplorerManager? = null
 	private var lyricsManager: LyricsManager? = null
+	private var pagesLayout: PagesLayout? = null
 
 	private var isStarted = false
 
@@ -96,15 +97,23 @@ class MainFragment : Fragment() {
 		super.onStop()
 	}
 
+	// the window changed (the phone was folded/unfolded, the window was resized, etc.). The UI carries on as is, in what the window has to offer now
+	override fun onConfigurationChanged(newConfig: Configuration) {
+		super.onConfigurationChanged(newConfig)
+		pagesLayout?.update(newConfig.screenWidthDp)
+	}
+
 	override fun onDestroyView() {
 		// the managers hold on to the views, and they're subscribed to the event bus...which outlives the views
 		lyricsManager?.release()
+		pagesLayout?.release()
 		explorerManager?.release()
 		settingsManager?.release()
 		playerControlsManager?.release()
 		appBarManager?.release()
 
 		lyricsManager = null
+		pagesLayout = null
 		explorerManager = null
 		settingsManager = null
 		playerControlsManager = null
@@ -129,7 +138,8 @@ class MainFragment : Fragment() {
 				State.selectedTracks.clear()
 
 				// breadcrumbs
-				appBarManager = AppBarManager(binding).also { it.initialize() }
+				val appBar = AppBarManager(binding).also { it.initialize() }
+				appBarManager = appBar
 
 				// controls
 				val controls = PlayerControlsManager(binding).also { it.initialize() }
@@ -139,18 +149,33 @@ class MainFragment : Fragment() {
 				settingsManager = SettingsManager(binding).also { it.initialize() }
 
 				// the pages (explorer, and lyrics)...both are created up front, and they're there to stay
+				// (one at a time, or side by side: that's up to the window)
 				val pager = binding.viewPagerExplorerLyrics
 				val explorerPage = PageExplorerBinding.inflate(layoutInflater, pager, false)
 				val lyricsPage = PageLyricsBinding.inflate(layoutInflater, pager, false)
 
-				pager.adapter = ExplorerLyricsAdapter(explorerPage.root, lyricsPage.root)
-				pager.offscreenPageLimit = 1
+				val pages = PagesLayout(binding, explorerPage.root, lyricsPage.root)
+				pagesLayout = pages
 
-				explorerManager = ExplorerManager(explorerPage).also { it.initialize() }
-				lyricsManager = LyricsManager(binding, lyricsPage, controls, storagePermissionManager).also {
+				val explorer = ExplorerManager(explorerPage).also { it.initialize() }
+				explorerManager = explorer
+
+				val lyrics = LyricsManager(binding, lyricsPage, pages, controls, storagePermissionManager).also {
 					it.initialize()
 					if (isStarted) it.onStart()
 				}
+				lyricsManager = lyrics
+
+				// with the explorer next to the lyrics, something else can be played while the lyrics are being worked on
+				explorer.trackChangeGuard = lyrics::guardTrackChange
+				appBar.trackChangeGuard = lyrics::guardTrackChange
+
+				controls.onLyricsExpandClick = { pages.toggleLyricsExpanded() }
+				pages.onChanged = {
+					controls.setPagesState(pages.isWide, pages.isLyricsExpanded)
+					lyrics.onPagesChanged()
+				}
+				pages.update(resources.configuration.screenWidthDp)
 
 				// service
 				val playerIntent = Intent(requireActivity(), PlaybackManager::class.java)

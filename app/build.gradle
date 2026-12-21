@@ -1,11 +1,20 @@
 apply plugin: 'com.android.application'
 apply plugin: 'kotlin-android'
 
+// The release is signed when the password of the keystore is given (./build.sh asks for it); without it, the release is built unsigned.
+// Nothing secret is kept in the project: the keystore lives outside of it, and the passwords only ever come from the environment.
+def releaseKeystore = new File(System.getenv('LYRICSPLAYER_KEYSTORE') ?: "${System.getProperty('user.home')}/Documents/state-of-the-art_release.keystore")
+def releaseKeystorePassword = System.getenv('LYRICSPLAYER_KEYSTORE_PASSWORD')
+def releaseKeyAlias = System.getenv('LYRICSPLAYER_KEY_ALIAS') ?: 'state-of-the-art'
+def releaseKeyPassword = System.getenv('LYRICSPLAYER_KEY_PASSWORD') ?: releaseKeystorePassword // usually the same as the keystore's
+def isReleaseSigned = releaseKeystorePassword && releaseKeystore.isFile()
+
 android {
     compileSdk 34
 
     defaultConfig {
-        applicationId "mohsen.muhammad.minimalist"
+        // (the code stays in the package of the player that this one is based on: see "namespace")
+        applicationId "io.stateoftheart.lyricsplayer"
         minSdkVersion 27
         targetSdkVersion 34
 
@@ -23,6 +32,17 @@ android {
         viewBinding true
     }
 
+    signingConfigs {
+        release {
+            if (isReleaseSigned) {
+                storeFile releaseKeystore
+                storePassword releaseKeystorePassword
+                keyAlias releaseKeyAlias
+                keyPassword releaseKeyPassword
+            }
+        }
+    }
+
     buildTypes {
         debug {
             minifyEnabled false
@@ -38,6 +58,7 @@ android {
         release {
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
+            signingConfig isReleaseSigned ? signingConfigs.release : null
 
             ndk {
                 debugSymbolLevel 'SYMBOL_TABLE'

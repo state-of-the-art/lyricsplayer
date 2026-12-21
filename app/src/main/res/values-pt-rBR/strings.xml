@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources xmlns:tools="http://schemas.android.com/tools">
-	<string name="appName">LyricPlayer</string>
-	<string name="minimalistMusicPlayer">LyricPlayer</string>
+	<string name="appName">LyricsPlayer</string>
+	<string name="minimalistMusicPlayer">LyricsPlayer</string>
 	<string name="welcomeMessage">Bem-vindo!</string>
 	<string name="descriptionRecyclerItemTypeTrack">faixa de áudio</string>
 	<string name="permissionMessage">É necessária permissão de armazenamento</string>
@@ -109,6 +109,8 @@
 	<string name="lyricsHighlightKaraoke">Karaokê</string>
 	<string name="lyricsHighlightFire">Fogo</string>
 	<string name="lyricsHighlightWater">Água</string>
+	<string name="lyrics_expand">Letras em tela cheia</string>
+	<string name="lyrics_split">Mostrar o explorador ao lado das letras</string>
 	<string name="lyricsHighlightNeon">Neon</string>
 	<string name="lyricsHighlightRainbow">Arco-íris</string>
 

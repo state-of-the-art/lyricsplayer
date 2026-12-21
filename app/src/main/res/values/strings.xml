@@ -1,7 +1,7 @@
 <resources>
 
-	<string name="appName">LyricPlayer</string>
-	<string name="minimalistMusicPlayer">LyricPlayer</string>
+	<string name="appName">LyricsPlayer</string>
+	<string name="minimalistMusicPlayer">LyricsPlayer</string>
 	<string name="welcomeMessage">Welcome!</string>
 
 	<string name="descriptionRecyclerItemTypeTrack">track</string>
@@ -124,6 +124,8 @@
 	<string name="lyricsHighlightKaraoke">Karaoke</string>
 	<string name="lyricsHighlightFire">Fire</string>
 	<string name="lyricsHighlightWater">Water</string>
+	<string name="lyrics_expand">Lyrics full screen</string>
+	<string name="lyrics_split">Show the explorer next to the lyrics</string>
 	<string name="lyricsHighlightNeon">Neon</string>
 	<string name="lyricsHighlightRainbow">Rainbow</string>
 

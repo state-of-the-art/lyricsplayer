@@ -33,6 +33,9 @@ class PlayerControlsManager(mainBinding: MainFragmentBinding) : EventBus.Subscri
 	var onLyricsCancelClick: (() -> Unit)? = null
 	var onLyricsSaveClick: (() -> Unit)? = null
 
+	// in a wide window: gives the lyrics the whole window, or puts the explorer back next to them
+	var onLyricsExpandClick: (() -> Unit)? = null
+
 	// asked before the track is changed from here...it calls back if it's OK to proceed (used to protect unsaved lyrics)
 	var trackChangeGuard: ((proceed: () -> Unit) -> Unit)? = null
 
@@ -91,8 +94,9 @@ class PlayerControlsManager(mainBinding: MainFragmentBinding) : EventBus.Subscri
 			binding.buttonAlbumArt.let {
 				val animId = if (it.tag == R.drawable.anim_collapse_expand) R.drawable.anim_expand_collapse else R.drawable.anim_collapse_expand
 
+				// (in a wide window, the whole of the album art would be taller than the window is...there, it gets most of the window, and it's cropped)
 				val height = if (it.tag == R.drawable.anim_collapse_expand) it.resources.getDimension(R.dimen.albumArtCollapsedHeight)
-				else art.height * (binding.imageViewAlbumArt.width) / art.width
+				else minOf(art.height * (binding.imageViewAlbumArt.width) / art.width, (binding.root.height * ALBUM_ART_MAX_HEIGHT).toInt())
 
 				it.tag = animId
 				it.animateDrawable(animId)
@@ -104,6 +108,7 @@ class PlayerControlsManager(mainBinding: MainFragmentBinding) : EventBus.Subscri
 		binding.buttonChangeMode.setOnClickListener { onLyricsModeClick?.invoke() }
 		binding.buttonChangeCancel.setOnClickListener { onLyricsCancelClick?.invoke() }
 		binding.buttonChangeSave.setOnClickListener { onLyricsSaveClick?.invoke() }
+		binding.buttonLyricsExpand.setOnClickListener { onLyricsExpandClick?.invoke() }
 
 		// the UI may be created while something is already playing (e.g. the theme was changed)
 		if (State.isPlaying) togglePlayPauseButton(true)
@@ -229,6 +234,21 @@ class PlayerControlsManager(mainBinding: MainFragmentBinding) : EventBus.Subscri
 	}
 
 	/**
+	 * Updates the button that gives the lyrics the whole window
+	 * @param isWide whether the window is wide enough to have the explorer, and the lyrics side by side (the button is only there when it is)
+	 * @param isLyricsExpanded whether the lyrics have the whole window
+	 */
+	fun setPagesState(isWide: Boolean, isLyricsExpanded: Boolean) {
+		binding.buttonLyricsExpand.apply {
+			visibility = if (isWide) View.VISIBLE else View.GONE
+
+			// (it shows what it does, as opposed to how things are)
+			setImageResource(if (isLyricsExpanded) R.drawable.ic_lyrics_split else R.drawable.ic_lyrics_expand)
+			contentDescription = context.getString(if (isLyricsExpanded) R.string.lyrics_split else R.string.lyrics_expand)
+		}
+	}
+
+	/**
 	 * When the keyboard is up, there's very little room left...so only the buttons row stays
 	 */
 	fun setCompact(compact: Boolean) {
@@ -239,6 +259,7 @@ class PlayerControlsManager(mainBinding: MainFragmentBinding) : EventBus.Subscri
 
 	companion object {
 		private const val ALBUM_ART_ANIM_DURATION = 210L
+		private const val ALBUM_ART_MAX_HEIGHT = 0.6F // of the window
 		private const val DISABLED_ALPHA = 0.3F
 	}
 

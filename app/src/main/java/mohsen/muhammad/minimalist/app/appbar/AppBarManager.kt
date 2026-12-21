@@ -40,6 +40,14 @@ class AppBarManager(mainBinding: MainFragmentBinding) : EventBus.Subscriber, OnL
 
 	private val inputMethodManager = binding.context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager?
 
+	// asked before something is played from here...it calls back if it's OK to proceed (used to protect unsaved lyrics)
+	var trackChangeGuard: ((proceed: () -> Unit) -> Unit)? = null
+
+	private fun changeTrack(proceed: () -> Unit) {
+		val guard = trackChangeGuard
+		if (guard != null) guard(proceed) else proceed()
+	}
+
 	fun initialize() {
 		// event bus subscription
 		EventBus.subscribe(this)
@@ -88,13 +96,15 @@ class AppBarManager(mainBinding: MainFragmentBinding) : EventBus.Subscriber, OnL
 		}
 		// set the play playlist button listener
 		binding.buttonPlaySelected.setOnClickListener {
-			// update state
-			State.playlist.updateItems(State.selectedTracks)
-			State.isSearchModeActive = false
-			State.selectedTracks.clear()
+			changeTrack {
+				// update state
+				State.playlist.updateItems(State.selectedTracks)
+				State.isSearchModeActive = false
+				State.selectedTracks.clear()
 
-			EventBus.send(SystemEvent(EventSource.BREADCRUMB, EventType.PLAY_SELECTED))
-			toggleEditMode(false)
+				EventBus.send(SystemEvent(EventSource.BREADCRUMB, EventType.PLAY_SELECTED))
+				toggleEditMode(false)
+			}
 		}
 
 		binding.editTextQuery.addTextChangedListener(object : OnTextChangeListener {

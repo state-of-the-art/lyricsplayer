@@ -97,6 +97,9 @@ object State {
 
 	var isSettingsSheetVisible = false
 
+	// in a wide window (where the explorer, and the lyrics are side by side): the lyrics have the whole window
+	var isLyricsExpanded = false
+
 	// while the lyrics of the current track are being synced/edited, the player stays on that track when it finishes
 	// (moving on to the next one would throw the unsaved work away)
 	var isEditingLyrics = false

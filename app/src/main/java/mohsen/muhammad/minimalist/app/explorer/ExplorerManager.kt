@@ -30,6 +30,9 @@ class ExplorerManager(private val binding: PageExplorerBinding) : EventBus.Subsc
 	private val layoutManager: LinearLayoutManager
 		get() = recyclerViewExplorer.layoutManager as LinearLayoutManager
 
+	// asked before something is played from here...it calls back if it's OK to proceed (used to protect unsaved lyrics)
+	var trackChangeGuard: ((proceed: () -> Unit) -> Unit)? = null
+
 	// what's displayed (as opposed to State.currentDirectory, which is where we're supposed to be)
 	private var displayedDirectory = State.currentDirectory.absolutePath
 
@@ -70,10 +73,17 @@ class ExplorerManager(private val binding: PageExplorerBinding) : EventBus.Subsc
 			if (State.isSelectModeActive)
 				onMultiSelectionChange(data)
 			else {
-				EventBus.send(SystemEvent(EventSource.EXPLORER, EventType.PLAY_ITEM, data.absolutePath))
-				explorerAdapter.updateSelection(data.absolutePath) // the indicator shouldn't wait for the metadata
+				changeTrack {
+					EventBus.send(SystemEvent(EventSource.EXPLORER, EventType.PLAY_ITEM, data.absolutePath))
+					explorerAdapter.updateSelection(data.absolutePath) // the indicator shouldn't wait for the metadata
+				}
 			}
 		}
+	}
+
+	private fun changeTrack(proceed: () -> Unit) {
+		val guard = trackChangeGuard
+		if (guard != null) guard(proceed) else proceed()
 	}
 
 	override fun onListItemLongClick(data: File?, source: Int) {

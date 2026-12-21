@@ -7,9 +7,8 @@ import android.view.ViewTreeObserver
 import android.view.inputmethod.InputMethodManager
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
-import androidx.core.view.updatePadding
-import androidx.viewpager2.widget.ViewPager2
 import mohsen.muhammad.minimalist.R
+import mohsen.muhammad.minimalist.app.main.PagesLayout
 import mohsen.muhammad.minimalist.app.player.PlaybackManager
 import mohsen.muhammad.minimalist.app.player.PlayerControlsManager
 import mohsen.muhammad.minimalist.core.Moirai
@@ -37,6 +36,7 @@ import java.io.File
 class LyricsManager(
     private val mainBinding: MainFragmentBinding,
     private val page: PageLyricsBinding,
+    private val pages: PagesLayout,
     private val controls: PlayerControlsManager,
     private val storagePermissionManager: StoragePermissionManager
 ) : EventBus.Subscriber {
@@ -48,7 +48,6 @@ class LyricsManager(
     }
 
     private val context = mainBinding.root.context
-    private val pager = mainBinding.viewPagerExplorerLyrics
     private val lrcView = page.lyricsView
     private val editor = page.editModeTextEditor
     private val inputMethodManager = context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager?
@@ -75,11 +74,11 @@ class LyricsManager(
     private var isStarted = false
     private var isReleased = false
     private var isKeyboardVisible = false
-    private val pagerBottomPadding = pager.paddingBottom
     private var discardDialog: AlertDialog? = null
 
+    // (in a wide window, the lyrics are always on the screen)
     private val isOnLyricsPage: Boolean
-        get() = pager.currentItem == ExplorerLyricsAdapter.LYRICS_PAGE
+        get() = pages.isLyricsVisible
 
     private val hasUnsavedChanges: Boolean
         get() = when (mode) {
@@ -145,12 +144,15 @@ class LyricsManager(
 
     // endregion
 
-    private val pageChangeCallback = object : ViewPager2.OnPageChangeCallback() {
-        override fun onPageSelected(position: Int) {
-            if (position == ExplorerLyricsAdapter.LYRICS_PAGE) syncPosition()
-            updateTicker()
-            updateControls()
-        }
+    /**
+     * What's on the screen changed: a page was swiped to, or the pages were rearranged (see PagesLayout)
+     */
+    fun onPagesChanged() {
+        if (isReleased) return
+
+        if (isOnLyricsPage) syncPosition()
+        updateTicker()
+        updateControls()
     }
 
     // the keyboard takes up half the screen, and the player controls take up half of what's left...so they step aside while it's up
@@ -164,7 +166,7 @@ class LyricsManager(
 
         isKeyboardVisible = isVisible
         controls.setCompact(isVisible)
-        pager.updatePadding(bottom = if (isVisible) 0 else pagerBottomPadding)
+        pages.setKeyboardVisible(isVisible)
         updateModeViews() // the banner steps aside as well
     }
 
@@ -212,11 +214,8 @@ class LyricsManager(
         controls.onLyricsModeClick = { onModeClick() }
         controls.onLyricsCancelClick = { confirmDiscard { setMode(Mode.VIEW) } }
         controls.onLyricsSaveClick = { save() }
-        controls.trackChangeGuard = { proceed ->
-            if (hasUnsavedChanges) confirmDiscard { setMode(Mode.VIEW); proceed() } else proceed()
-        }
+        controls.trackChangeGuard = { proceed -> guardTrackChange(proceed) }
 
-        pager.registerOnPageChangeCallback(pageChangeCallback)
         mainBinding.root.viewTreeObserver.addOnGlobalLayoutListener(layoutListener)
 
         State.isEditingLyrics = false
@@ -232,7 +231,6 @@ class LyricsManager(
 
         stopTicker()
 
-        pager.unregisterOnPageChangeCallback(pageChangeCallback)
         mainBinding.root.viewTreeObserver.removeOnGlobalLayoutListener(layoutListener)
         discardDialog?.dismiss()
         searchDialog.release()
@@ -266,12 +264,16 @@ class LyricsManager(
                 confirmDiscard { setMode(Mode.VIEW) }
                 true
             }
-            isOnLyricsPage -> {
-                pager.setCurrentItem(ExplorerLyricsAdapter.EXPLORER_PAGE, true)
-                true
-            }
-            else -> false
+            else -> pages.handleBack()
         }
+    }
+
+    /**
+     * Asked before something other than the track whose lyrics are being worked on is played.
+     * Calls back if it's OK to proceed: right away if there's nothing to lose, otherwise after the user agrees to lose it.
+     */
+    fun guardTrackChange(proceed: () -> Unit) {
+        if (hasUnsavedChanges) confirmDiscard { setMode(Mode.VIEW); proceed() } else proceed()
     }
 
     override fun receive(data: EventBus.EventData) {
@@ -302,7 +304,7 @@ class LyricsManager(
     }
 
     private fun showExplorerPage() {
-        if (mode == Mode.VIEW && isOnLyricsPage) pager.setCurrentItem(ExplorerLyricsAdapter.EXPLORER_PAGE, true)
+        if (mode == Mode.VIEW) pages.showExplorer()
     }
 
     private fun requestLyricsPage(path: String?) {
@@ -310,7 +312,7 @@ class LyricsManager(
 
         // already have them (the same track was started again)
         if (path == trackPath && !isLoading) {
-            if (lyrics != null) pager.setCurrentItem(ExplorerLyricsAdapter.LYRICS_PAGE, true)
+            if (lyrics != null) pages.showLyrics()
             return
         }
         autoSwitchPath = path
@@ -353,7 +355,7 @@ class LyricsManager(
 
                 if (mode == Mode.VIEW) showLyrics()
 
-                if (autoSwitchPath == path && parsed != null && mode == Mode.VIEW) pager.setCurrentItem(ExplorerLyricsAdapter.LYRICS_PAGE, true)
+                if (autoSwitchPath == path && parsed != null && mode == Mode.VIEW) pages.showLyrics()
                 autoSwitchPath = null
             }
         }
@@ -412,7 +414,7 @@ class LyricsManager(
         val previousMode = mode
         mode = newMode
         State.isEditingLyrics = newMode != Mode.VIEW // the player stays on this track while its lyrics are being worked on
-        pager.isUserInputEnabled = newMode == Mode.VIEW // swiping gets in the way of scrolling, selecting text, etc.
+        pages.isSwipeEnabled = newMode == Mode.VIEW // swiping gets in the way of scrolling, selecting text, etc.
 
         if (newMode != Mode.EDIT) {
             hideKeyboard()

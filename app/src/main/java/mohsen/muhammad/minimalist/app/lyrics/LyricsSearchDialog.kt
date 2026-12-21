@@ -34,7 +34,7 @@ class LyricsSearchDialog(private val context: Context) {
 		} catch (e: Exception) {
 			null
 		}
-		"LyricPlayer/${version ?: "0"} (Android)"
+		"LyricsPlayer/${version ?: "0"} (Android)"
 	}
 
 	/**
