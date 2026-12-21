@@ -47,21 +47,10 @@ class ExplorerAdapter(
 		val file = files[position]
 		with(holder) {
 
-			icon.setColorFilter(R.color.mainBackground)
 			icon.setImageResource(if (file.isDirectory) R.mipmap.ic_directory else R.mipmap.ic_track)
 			title.text = file.name
 
-			// text/icon color
-			var itemColor = itemView.context.getColor(R.color.mainForeground)
-			if (!file.isDirectory && !State.playlist.contains(file.absolutePath))
-				itemColor = itemView.context.getColor(R.color.explorerForegroundLight)
-			icon.setColorFilter(itemColor)
-			title.setTextColor(itemColor)
-
-			// selection states
-			currentlyPlayingView.alpha = if (isSelected(file)) OPAQUE else TRANSPARENT
-
-			selectedView.alpha = if (State.selectedTracks.contains(file.absolutePath)) OPAQUE else TRANSPARENT
+			bindState(holder, file)
 
 			// listeners
 			val itemType = if (file.isDirectory) ItemType.DIRECTORY else ItemType.TRACK
@@ -77,14 +66,37 @@ class ExplorerAdapter(
 		}
 	}
 
+	// when only the state of an item changes (i.e. the current track, or the selection), only the state is re-bound
+	override fun onBindViewHolder(holder: ExplorerViewHolder, position: Int, payloads: MutableList<Any>) {
+		if (payloads.isEmpty()) onBindViewHolder(holder, position)
+		else bindState(holder, files[position])
+	}
+
+	// the stuff that changes without the list itself changing: colors, and current/selected indicators
+	private fun bindState(holder: ExplorerViewHolder, file: ExplorerFile) {
+		with(holder) {
+			// text/icon color
+			var itemColor = itemView.context.getColor(R.color.mainForeground)
+			if (!file.isDirectory && !State.playlist.contains(file.absolutePath))
+				itemColor = itemView.context.getColor(R.color.explorerForegroundLight)
+			icon.setColorFilter(itemColor)
+			title.setTextColor(itemColor)
+
+			// selection states
+			currentlyPlayingView.alpha = if (isSelected(file)) OPAQUE else TRANSPARENT
+
+			selectedView.alpha = if (State.selectedTracks.contains(file.absolutePath)) OPAQUE else TRANSPARENT
+		}
+	}
+
 	// updates the entire list (animated)
 	internal fun update(files: ArrayList<ExplorerFile>) {
 		val initialSize = this.files.size
 
-		this.files.retainAll(ArrayList<ExplorerFile>().toSet()) // remove everything
+		this.files.clear() // remove everything
 		notifyItemRangeRemoved(0, initialSize)
 
-		for (file in files) this.files.add(file)
+		this.files.addAll(files)
 		notifyItemRangeInserted(0, this.files.size)
 
 		originals = ArrayList(files)
@@ -93,12 +105,17 @@ class ExplorerAdapter(
 	// updates the selected item
 	internal fun updateSelection(newSelection: String) {
 		selection = newSelection
-		notifyItemRangeChanged(0, files.size)
+		refreshState() // everything is refreshed because the playlist (and thus, the colors) may have changed as well
 	}
 
 	internal fun updateMultiSelection(path: String) {
 		val position = getPositionByPath(path)
-		notifyItemChanged(position)
+		if (position != -1) notifyItemChanged(position, STATE_PAYLOAD)
+	}
+
+	// re-binds the state of the items without touching the items themselves
+	internal fun refreshState() {
+		notifyItemRangeChanged(0, files.size, STATE_PAYLOAD)
 	}
 
 	internal fun filter(q: String) {
@@ -144,5 +161,7 @@ class ExplorerAdapter(
 	companion object {
 		const val OPAQUE = 1F
 		const val TRANSPARENT = 0F
+
+		private val STATE_PAYLOAD = Any()
 	}
 }

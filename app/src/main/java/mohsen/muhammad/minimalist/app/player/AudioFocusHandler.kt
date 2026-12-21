@@ -12,35 +12,29 @@ import android.media.AudioManager
  * https://developer.android.com/guide/topics/media-apps/audio-focus
  */
 
-class AudioFocusHandler(private val audioFocusChangeListener: AudioManager.OnAudioFocusChangeListener, context: Context) {
+class AudioFocusHandler(audioFocusChangeListener: AudioManager.OnAudioFocusChangeListener, context: Context) {
 
 	private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
-	private val focusRequest = createFocusRequest(audioFocusChangeListener)
+
+	private val focusRequest: AudioFocusRequest = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN).run {
+		setAudioAttributes(AudioAttributes.Builder().run {
+			setUsage(AudioAttributes.USAGE_MEDIA)
+			setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+			build()
+		})
+
+		setOnAudioFocusChangeListener(audioFocusChangeListener)
+		setAcceptsDelayedFocusGain(false)
+		build()
+	}
 
 	// request audio focus
 	fun request(): Int {
-		val focusRequest = createFocusRequest(audioFocusChangeListener)
-		return audioManager.requestAudioFocus(focusRequest!!)
+		return audioManager.requestAudioFocus(focusRequest)
 	}
 
 	// abandon audio focus
 	fun abandon(): Int {
-		return audioManager.abandonAudioFocusRequest(focusRequest!!)
-	}
-
-	// creates a "FocusRequest" for Oreo and above
-	private fun createFocusRequest(audioFocusChangeListener: AudioManager.OnAudioFocusChangeListener): AudioFocusRequest? {
-		return AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN).run {
-
-			setAudioAttributes(AudioAttributes.Builder().run {
-				setUsage(AudioAttributes.USAGE_MEDIA)
-				setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-				build()
-			})
-
-			setOnAudioFocusChangeListener(audioFocusChangeListener)
-			setAcceptsDelayedFocusGain(false)
-			build()
-		}
+		return audioManager.abandonAudioFocusRequest(focusRequest)
 	}
 }

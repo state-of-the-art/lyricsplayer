@@ -586,6 +586,51 @@
 
 		</mohsen.muhammad.minimalist.core.ExtendedFrameLayout>
 
+		<!-- Lyrics highlight style -->
+		<mohsen.muhammad.minimalist.core.ExtendedFrameLayout
+			android:id="@+id/lyricsHighlightBar"
+			android:layout_width="match_parent"
+			android:layout_height="64dp"
+			android:layout_marginStart="@dimen/spacingLarge"
+			android:layout_marginTop="@dimen/spacingLarge"
+			android:layout_marginEnd="@dimen/spacingLarge"
+			android:clickable="true"
+			android:elevation="@dimen/elevationMedium"
+			app:cornerRadius="@dimen/cornerRadiusLarge"
+			app:fillColor="@color/alwaysBlack"
+			app:layout_constraintTop_toBottomOf="@id/musicDirectoryBar"
+			>
+
+			<LinearLayout
+				android:layout_width="wrap_content"
+				android:layout_height="wrap_content"
+				android:layout_gravity="center|start"
+				android:layout_marginStart="@dimen/spacingLarge"
+				android:orientation="vertical"
+				>
+
+				<androidx.appcompat.widget.AppCompatTextView
+					android:layout_width="wrap_content"
+					android:layout_height="wrap_content"
+					android:text="@string/lyricsHighlight"
+					android:textColor="@color/alwaysWhite"
+					android:textSize="@dimen/textLarge"
+					/>
+
+				<androidx.appcompat.widget.AppCompatTextView
+					android:id="@+id/lyricsHighlightText"
+					android:layout_width="wrap_content"
+					android:layout_height="wrap_content"
+					android:textColor="@color/alwaysOffWhite"
+					android:textSize="@dimen/textMedium"
+					android:maxLines="1"
+					tools:text="Fill"
+					/>
+
+			</LinearLayout>
+
+		</mohsen.muhammad.minimalist.core.ExtendedFrameLayout>
+
 		<!-- Privacy Policy -->
 		<mohsen.muhammad.minimalist.core.ExtendedButton
 			android:id="@+id/buttonPrivacyPolicy"
@@ -596,9 +641,9 @@
 			android:textColor="@color/explorerForegroundLight"
 			android:textSize="@dimen/textMedium"
 			app:cornerRadius="@dimen/cornerRadiusLarge"
-			app:layout_constraintEnd_toEndOf="@id/musicDirectoryBar"
-			app:layout_constraintStart_toStartOf="@id/musicDirectoryBar"
-			app:layout_constraintTop_toBottomOf="@id/musicDirectoryBar"
+			app:layout_constraintEnd_toEndOf="@id/lyricsHighlightBar"
+			app:layout_constraintStart_toStartOf="@id/lyricsHighlightBar"
+			app:layout_constraintTop_toBottomOf="@id/lyricsHighlightBar"
 			/>
 
 	</mohsen.muhammad.minimalist.core.ExtendedConstraintLayout>

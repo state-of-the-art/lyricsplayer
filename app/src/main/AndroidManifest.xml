@@ -7,6 +7,9 @@
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29" />
 	<uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
 
+	<!-- only used when the user looks lyrics up online (see LyricsSearch) -->
+	<uses-permission android:name="android.permission.INTERNET" />
+
 	<uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
 	<uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
 	<uses-permission android:name="android.permission.WAKE_LOCK" />
@@ -25,6 +28,7 @@
 			android:name="mohsen.muhammad.minimalist.app.main.MainActivity"
 			android:screenOrientation="portrait"
 			android:launchMode="singleInstance"
+			android:windowSoftInputMode="adjustResize"
 			android:exported="true"
 			tools:ignore="LockedOrientationActivity"
 			>

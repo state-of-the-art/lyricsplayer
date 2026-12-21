@@ -7,9 +7,12 @@ import android.view.MotionEvent
 import android.view.View
 import android.widget.FrameLayout
 import android.widget.SeekBar
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.core.content.ContextCompat.startActivity
 import mohsen.muhammad.minimalist.R
+import mohsen.muhammad.minimalist.app.lyrics.HighlightStyle
+import mohsen.muhammad.minimalist.app.lyrics.LyricsSettings
 import mohsen.muhammad.minimalist.app.player.repeatAnimations
 import mohsen.muhammad.minimalist.app.player.repeatIcons
 import mohsen.muhammad.minimalist.app.player.shuffleIcons
@@ -42,6 +45,7 @@ import kotlin.math.roundToInt
 class SettingsManager(mainBinding: MainFragmentBinding) : EventBus.Subscriber {
 
 	private val binding = mainBinding.layoutSettings
+	private val lyricsSettings = LyricsSettings(mainBinding.root.context.applicationContext)
 	private val controls = mainBinding.layoutControls2
 
 	@SuppressLint("ClickableViewAccessibility")
@@ -160,6 +164,11 @@ class SettingsManager(mainBinding: MainFragmentBinding) : EventBus.Subscriber {
 			showDirectoryPicker()
 		}
 
+		// how the sung part of the lyrics is highlighted
+		binding.lyricsHighlightBar.setOnClickListener {
+			showHighlightStylePicker()
+		}
+
 		updateMetadata()
 	}
 
@@ -176,6 +185,22 @@ class SettingsManager(mainBinding: MainFragmentBinding) : EventBus.Subscriber {
 		binding.iconRepeat.setImageDrawable(repeatIcons[State.playlist.repeat])
 		binding.iconShuffle.setImageDrawable(if (State.playlist.shuffle) shuffleIcons[1] else shuffleIcons[0])
 		binding.musicDirectoryText.text = State.musicDirectory
+		binding.lyricsHighlightText.setText(HIGHLIGHT_STYLE_NAMES.getValue(lyricsSettings.highlightStyle))
+	}
+
+	private fun showHighlightStylePicker() {
+		val styles = HighlightStyle.entries
+		val names = styles.map { binding.resources.getString(HIGHLIGHT_STYLE_NAMES.getValue(it)) }.toTypedArray()
+
+		AlertDialog.Builder(binding.context)
+			.setTitle(R.string.lyricsHighlight)
+			.setSingleChoiceItems(names, styles.indexOf(lyricsSettings.highlightStyle)) { dialog, which ->
+				lyricsSettings.highlightStyle = styles[which]
+				binding.lyricsHighlightText.text = names[which]
+				EventBus.send(SystemEvent(EventSource.CONTROLS, EventType.LYRICS_SETTINGS))
+				dialog.dismiss()
+			}
+			.show()
 	}
 
 	private fun getButtonAnimationByIndex(buttonIndex: Int): Int {
@@ -252,6 +277,10 @@ class SettingsManager(mainBinding: MainFragmentBinding) : EventBus.Subscriber {
 		State.isSettingsSheetVisible = force
 	}
 
+	fun release() {
+		EventBus.unsubscribe(this)
+	}
+
 	override fun receive(data: EventBus.EventData) {
 		Moirai.MAIN.post { // make sure we're running on main
 
@@ -282,5 +311,15 @@ class SettingsManager(mainBinding: MainFragmentBinding) : EventBus.Subscriber {
 		const val FLICK_THRESHOLD = -200 // the settings sheet will hide if its bottom margin goes past this value
 		const val SEEK_JUMP_STEP = 5
 		const val PLAYBACK_SPEED_STEP = .25F
+
+		private val HIGHLIGHT_STYLE_NAMES = mapOf(
+			HighlightStyle.FILL to R.string.lyricsHighlightFill,
+			HighlightStyle.UNDERLINE to R.string.lyricsHighlightUnderline,
+			HighlightStyle.KARAOKE to R.string.lyricsHighlightKaraoke,
+			HighlightStyle.FIRE to R.string.lyricsHighlightFire,
+			HighlightStyle.WATER to R.string.lyricsHighlightWater,
+			HighlightStyle.NEON to R.string.lyricsHighlightNeon,
+			HighlightStyle.RAINBOW to R.string.lyricsHighlightRainbow
+		)
 	}
 }

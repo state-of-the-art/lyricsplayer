@@ -13,8 +13,10 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.Fragment
 import mohsen.muhammad.minimalist.app.appbar.AppBarManager
-
+import mohsen.muhammad.minimalist.app.explorer.ExplorerManager
+import mohsen.muhammad.minimalist.app.lyrics.ExplorerLyricsAdapter
 import mohsen.muhammad.minimalist.app.lyrics.LyricsManager
+import mohsen.muhammad.minimalist.app.lyrics.StoragePermissionManager
 import mohsen.muhammad.minimalist.app.player.PlaybackManager
 import mohsen.muhammad.minimalist.app.player.PlayerControlsManager
 import mohsen.muhammad.minimalist.app.settings.SettingsManager
@@ -25,6 +27,8 @@ import mohsen.muhammad.minimalist.data.State
 import mohsen.muhammad.minimalist.data.SystemEvent
 import mohsen.muhammad.minimalist.data.files.ExplorerFile
 import mohsen.muhammad.minimalist.databinding.MainFragmentBinding
+import mohsen.muhammad.minimalist.databinding.PageExplorerBinding
+import mohsen.muhammad.minimalist.databinding.PageLyricsBinding
 import java.lang.ref.WeakReference
 
 
@@ -32,6 +36,16 @@ class MainFragment : Fragment() {
 
 	private lateinit var binding: MainFragmentBinding
 	private lateinit var permissionRequest: ActivityResultLauncher<String>
+	private lateinit var storagePermissionManager: StoragePermissionManager
+
+	// the different parts of the UI. They only live as long as the view does
+	private var appBarManager: AppBarManager? = null
+	private var playerControlsManager: PlayerControlsManager? = null
+	private var settingsManager: SettingsManager? = null
+	private var explorerManager: ExplorerManager? = null
+	private var lyricsManager: LyricsManager? = null
+
+	private var isStarted = false
 
 	override fun onCreate(savedInstanceState: Bundle?) {
 		super.onCreate(savedInstanceState)
@@ -48,6 +62,10 @@ class MainFragment : Fragment() {
 				}
 			}
 		}
+
+		// ...and so does the one for saving lyrics
+		storagePermissionManager = StoragePermissionManager(this)
+		storagePermissionManager.initialize()
 
 		// back button
 		requireActivity().onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
@@ -66,45 +84,81 @@ class MainFragment : Fragment() {
 
 	override fun onStart() {
 		super.onStart()
+		isStarted = true
+
 		EventBus.send(SystemEvent(EventSource.FRAGMENT, EventType.APP_FOREGROUNDED))
+		lyricsManager?.onStart()
+	}
+
+	override fun onStop() {
+		isStarted = false
+		lyricsManager?.onStop()
+		super.onStop()
+	}
+
+	override fun onDestroyView() {
+		// the managers hold on to the views, and they're subscribed to the event bus...which outlives the views
+		lyricsManager?.release()
+		explorerManager?.release()
+		settingsManager?.release()
+		playerControlsManager?.release()
+		appBarManager?.release()
+
+		lyricsManager = null
+		explorerManager = null
+		settingsManager = null
+		playerControlsManager = null
+		appBarManager = null
+
+		super.onDestroyView()
 	}
 
 	// initializes everything except the service!
 	private fun initialize() {
+		if (appBarManager != null) return // already did
+
 		when {
 			ContextCompat.checkSelfPermission(requireContext(), DISK_PERMISSION) == PackageManager.PERMISSION_GRANTED -> {
 				binding.layoutPermission.root.visibility = View.GONE
+				State.activity = WeakReference(requireActivity())
+
+				// a new UI starts out with nothing open, and nothing selected...
+				// and the state outlives the UI (e.g. when the theme is changed from the settings sheet)
+				State.isSettingsSheetVisible = false
+				State.isSearchModeActive = false
+				State.selectedTracks.clear()
 
 				// breadcrumbs
-				val appBarManager = AppBarManager(binding)
-				appBarManager.initialize()
+				appBarManager = AppBarManager(binding).also { it.initialize() }
 
 				// controls
-				val playerControlsManager = PlayerControlsManager(binding)
-				playerControlsManager.initialize()
+				val controls = PlayerControlsManager(binding).also { it.initialize() }
+				playerControlsManager = controls
 
 				// settings
-				val settingsManager = SettingsManager(binding)
-				settingsManager.initialize()
+				settingsManager = SettingsManager(binding).also { it.initialize() }
 
-				// lyrics
-				val lyricsManager = LyricsManager(this, binding)
-				lyricsManager.initialize(playerControlsManager)
-				
-				// Connect lyrics manager to controls
-				playerControlsManager.setLyricsManager(lyricsManager)
+				// the pages (explorer, and lyrics)...both are created up front, and they're there to stay
+				val pager = binding.viewPagerExplorerLyrics
+				val explorerPage = PageExplorerBinding.inflate(layoutInflater, pager, false)
+				val lyricsPage = PageLyricsBinding.inflate(layoutInflater, pager, false)
+
+				pager.adapter = ExplorerLyricsAdapter(explorerPage.root, lyricsPage.root)
+				pager.offscreenPageLimit = 1
+
+				explorerManager = ExplorerManager(explorerPage).also { it.initialize() }
+				lyricsManager = LyricsManager(binding, lyricsPage, controls, storagePermissionManager).also {
+					it.initialize()
+					if (isStarted) it.onStart()
+				}
 
 				// service
 				val playerIntent = Intent(requireActivity(), PlaybackManager::class.java)
 				ContextCompat.startForegroundService(requireActivity(), playerIntent)
 
-				// restore the state, now that everything is initialized (except the service...which is why restoreState is manually called over there)
-				if (State.Track.exists) EventBus.send(SystemEvent(EventSource.FRAGMENT, EventType.METADATA_UPDATE))
-
-				State.activity = WeakReference(requireActivity())
-			}
-			shouldShowRequestPermissionRationale(DISK_PERMISSION) -> {
-				permissionRequest.launch(DISK_PERMISSION)
+				// restore the state, now that everything is initialized
+				// (if the metadata is still being read, the event will be on its way when it's in)
+				if (State.Track.exists && State.Track.isLoaded) EventBus.send(SystemEvent(EventSource.FRAGMENT, EventType.METADATA_UPDATE))
 			}
 			else -> {
 				permissionRequest.launch(DISK_PERMISSION)
@@ -112,9 +166,11 @@ class MainFragment : Fragment() {
 		}
 	}
 
+	// back peels off whatever is on top: the settings sheet, the lyrics (their modes first), select/search mode, and then it's up the directory tree
 	private fun onBackPressed() {
 		when {
 			State.isSettingsSheetVisible -> EventBus.send(SystemEvent(EventSource.FRAGMENT, EventType.HIDE_SETTINGS))
+			lyricsManager?.handleBack() == true -> {}
 			State.isSelectModeActive or State.isSearchModeActive -> {
 				State.selectedTracks.clear() // update the state
 				State.isSearchModeActive = false
@@ -124,7 +180,7 @@ class MainFragment : Fragment() {
 				requireActivity().moveTaskToBack(true)
 			}
 			else -> {
-				State.currentDirectory = State.currentDirectory.parentFile!! // don't worry about it
+				State.currentDirectory = State.currentDirectory.parentFile ?: State.currentDirectory
 				EventBus.send(SystemEvent(EventSource.FRAGMENT, EventType.DIR_CHANGE, State.currentDirectory.absolutePath))
 			}
 		}

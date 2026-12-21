@@ -4,21 +4,13 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.SharedPreferences
 import android.content.res.Resources
-import android.graphics.BitmapFactory
-import android.graphics.ColorMatrix
-import android.graphics.ColorMatrixColorFilter
-import android.os.Handler
-import android.support.v4.media.MediaMetadataCompat
 import android.util.Log
 import android.util.TypedValue
 import android.view.View
 import android.widget.FrameLayout
 import android.widget.LinearLayout
-import androidx.appcompat.widget.AppCompatImageView
 import androidx.appcompat.widget.LinearLayoutCompat
-import androidx.core.app.NotificationCompat
 import androidx.viewbinding.ViewBinding
-import mohsen.muhammad.minimalist.core.Moirai
 import java.util.Timer
 
 
@@ -81,34 +73,3 @@ val ViewBinding.context: Context
 
 val ViewBinding.resources: Resources
 	get() = this.root.resources
-
-// coroutines, nay!!
-fun AppCompatImageView.setEncodedBitmapAsync(encodedBitmap: ByteArray?, handler: Handler = Moirai.BG) {
-	if (encodedBitmap == null) {
-		setImageResource(android.R.color.transparent)
-		return
-	}
-
-	handler.post {
-		val bitmap = BitmapFactory.decodeByteArray(encodedBitmap, 0, encodedBitmap.size)
-		post {
-			setImageBitmap(bitmap)
-			val matrix = ColorMatrix().apply {
-				setSaturation(0f)
-			}
-			colorFilter = ColorMatrixColorFilter(matrix)
-		}
-	}
-}
-fun MediaMetadataCompat.Builder.putEncodedBitmap(key: String, encodedBitmap: ByteArray?) {
-	val bitmap = encodedBitmap?.let {
-		BitmapFactory.decodeByteArray(encodedBitmap, 0, encodedBitmap.size)
-	}
-	this.putBitmap(key, bitmap)
-}
-fun NotificationCompat.Builder.setLargeIcon(encodedBitmap: ByteArray?) {
-	val bitmap = encodedBitmap?.let {
-		BitmapFactory.decodeByteArray(encodedBitmap, 0, encodedBitmap.size)
-	}
-	this.setLargeIcon(bitmap)
-}

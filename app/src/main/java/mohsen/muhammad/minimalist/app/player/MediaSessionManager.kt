@@ -6,7 +6,6 @@ import android.support.v4.media.session.MediaSessionCompat
 import android.support.v4.media.session.PlaybackStateCompat
 import mohsen.muhammad.minimalist.core.Moirai
 import mohsen.muhammad.minimalist.core.evt.EventBus
-import mohsen.muhammad.minimalist.core.ext.putEncodedBitmap
 import mohsen.muhammad.minimalist.data.EventSource
 import mohsen.muhammad.minimalist.data.EventType
 import mohsen.muhammad.minimalist.data.State
@@ -73,17 +72,9 @@ class MediaSessionManager(context: Context): MediaSessionCompat.Callback(), Even
 		if (data !is SystemEvent) return
 		if (!SUPPORTED_EVENTS.contains(data.type)) return
 
-		// state
-		when (data.type) {
-			EventType.PLAY -> stateBuilder.setState(PLAYING, State.Track.seek.toLong(), State.playbackSpeed)
-			EventType.PAUSE -> stateBuilder.setState(PAUSED, State.Track.seek.toLong(), 0F)
-
-			EventType.PLAY_NEXT, EventType.PLAY_PREVIOUS, EventType.PLAY_SELECTED, EventType.PLAY_ITEM ->
-				stateBuilder.setState(PLAYING, 0, State.playbackSpeed)
-
-			EventType.SEEK_UPDATE_USER, EventType.PLAYBACK_SPEED ->
-				stateBuilder.setState(if (State.isPlaying) PLAYING else PAUSED, State.Track.seek.toLong(), if (State.isPlaying) State.playbackSpeed else 0F)
-		}
+		// state...the session is told what's actually going on (as opposed to what was asked for)
+		val isPlaying = State.isPlaying
+		stateBuilder.setState(if (isPlaying) PLAYING else PAUSED, PlaybackManager.getCurrentPosition().toLong(), if (isPlaying) State.playbackSpeed else 0F)
 		mediaSession.setPlaybackState(stateBuilder.build())
 
 		// there was a check here that prevented updating the metadata except for a couple of events
@@ -98,7 +89,7 @@ class MediaSessionManager(context: Context): MediaSessionCompat.Callback(), Even
 				putString(MediaMetadataCompat.METADATA_KEY_ARTIST, State.Track.artist)
 				putString(MediaMetadataCompat.METADATA_KEY_ALBUM, State.Track.album)
 				putLong(MediaMetadataCompat.METADATA_KEY_DURATION, State.Track.duration)
-				putEncodedBitmap(MediaMetadataCompat.METADATA_KEY_ALBUM_ART, State.Track.albumArt) // that's why a background thread is used
+				putBitmap(MediaMetadataCompat.METADATA_KEY_ALBUM_ART, State.Track.albumArt)
 			}
 
 			mediaSession.isActive = true
@@ -118,13 +109,12 @@ class MediaSessionManager(context: Context): MediaSessionCompat.Callback(), Even
 				PlaybackStateCompat.ACTION_SKIP_TO_PREVIOUS or
 				PlaybackStateCompat.ACTION_SEEK_TO
 
-		private val SUPPORTED_EVENTS = arrayOf(EventType.PLAY_NEXT,
+		private val SUPPORTED_EVENTS = intArrayOf(
 				EventType.METADATA_UPDATE,
-				EventType.PLAY_PREVIOUS,
-				EventType.PLAY_SELECTED,
-				EventType.PLAY_ITEM,
+				EventType.TRACK_CHANGE,
 				EventType.PLAY,
 				EventType.PAUSE,
+				EventType.PLAYBACK_SPEED,
 				EventType.SEEK_UPDATE_USER)
 	}
 }

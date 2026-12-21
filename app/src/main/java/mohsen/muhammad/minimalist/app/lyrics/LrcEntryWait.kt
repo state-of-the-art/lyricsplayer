@@ -1,7 +1,5 @@
 package mohsen.muhammad.minimalist.app.lyrics
 
-import android.text.Layout
-import android.text.StaticLayout
 import android.text.TextPaint
 
 /**
@@ -14,24 +12,22 @@ class LrcEntryWait(
     private val reason: WaitReason
 ) : LrcEntry {
     
+    companion object {
+        private const val HEIGHT_DP = 56
+    }
+
     enum class WaitReason {
         INTRO,      // Waiting for first lyrics line
         LONG_PAUSE  // Long pause between lyrics lines
     }
     
-    private var staticLayout: StaticLayout? = null
-    private var offset = Float.MIN_VALUE
     private val duration = endTime - startTime
-    
+
+    // the room that the progress bar and the countdown take up (set by the view, since it depends on the display density)
+    private var height = 0
+
     override fun init(paint: TextPaint, width: Int, gravity: Int) {
-        val align = when (gravity) {
-            LrcEntryLine.GRAVITY_LEFT -> Layout.Alignment.ALIGN_NORMAL
-            LrcEntryLine.GRAVITY_RIGHT -> Layout.Alignment.ALIGN_OPPOSITE
-            else -> Layout.Alignment.ALIGN_CENTER
-        }
-        
-        staticLayout = StaticLayout("", paint, width, align, 1f, 0f, false)
-        offset = Float.MIN_VALUE
+        height = (paint.density * HEIGHT_DP).toInt()
     }
     
     override fun getTime(): Long = startTime
@@ -42,18 +38,7 @@ class LrcEntryWait(
     
     fun getReason(): WaitReason = reason
     
-    fun getStaticLayout(): StaticLayout? = staticLayout
-    
-    override fun getHeight(): Int {
-        // Wait entries are taller to accommodate progress bar and countdown
-        return (staticLayout?.height ?: 0) + 120 // Extra space for progress bar and countdown
-    }
-    
-    override fun getOffset(): Float = offset
-    
-    override fun setOffset(offset: Float) {
-        this.offset = offset
-    }
+    override fun getHeight(): Int = height
     
     /**
      * Get remaining time from current playback position

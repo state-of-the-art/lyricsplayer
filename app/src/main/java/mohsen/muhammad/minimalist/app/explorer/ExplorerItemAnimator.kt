@@ -6,7 +6,6 @@ import android.view.animation.DecelerateInterpolator
 import android.view.animation.Interpolator
 import androidx.recyclerview.widget.RecyclerView
 import androidx.recyclerview.widget.SimpleItemAnimator
-import kotlin.math.abs
 
 
 /**
@@ -62,11 +61,9 @@ abstract class BaseItemAnimator2 : SimpleItemAnimator() {
 	private val changeAnimations = ArrayList<RecyclerView.ViewHolder>()
 	protected var interpolator: Interpolator = DecelerateInterpolator()
 
-	// overrides the default delay for item additions so when we're scrolling to a certain position, it shows immediately
-	var addDelayPositionOverride = 0
-
 	companion object {
 		private const val DEBUG = false
+		private const val MAX_STAGGERED_ITEMS = 16
 	}
 
 	init {
@@ -255,8 +252,18 @@ abstract class BaseItemAnimator2 : SimpleItemAnimator() {
 		return true
 	}
 
+	// the items animate one after the other from the top of the list down.
+	// the delays are based on where the items are on the screen (as opposed to their adapter positions),
+	// otherwise, a list that's scrolled all the way down to its 100th item would wait for 100 delays before anything moves
+	private fun getVisualIndex(holder: RecyclerView.ViewHolder): Long {
+		val height = holder.itemView.height
+		if (height <= 0) return 0
+
+		return (holder.itemView.top / height).coerceIn(0, MAX_STAGGERED_ITEMS).toLong()
+	}
+
 	protected fun getRemoveDelay(holder: RecyclerView.ViewHolder): Long {
-		return abs(holder.oldPosition * removeDuration / 4)
+		return getVisualIndex(holder) * removeDuration / 4
 	}
 
 	override fun animateAdd(holder: RecyclerView.ViewHolder): Boolean {
@@ -267,7 +274,7 @@ abstract class BaseItemAnimator2 : SimpleItemAnimator() {
 	}
 
 	protected fun getAddDelay(holder: RecyclerView.ViewHolder): Long {
-		return abs((holder.bindingAdapterPosition - addDelayPositionOverride) * addDuration / 4)
+		return getVisualIndex(holder) * addDuration / 4
 	}
 
 	override fun animateMove(
@@ -637,7 +644,6 @@ abstract class BaseItemAnimator2 : SimpleItemAnimator() {
 			viewHolders[i].itemView.animate().cancel()
 		}
 
-		addDelayPositionOverride = 0
 	}
 
 	open class AnimatorListenerAdapter : Animator.AnimatorListener {

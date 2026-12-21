@@ -104,6 +104,10 @@ class AppBarManager(mainBinding: MainFragmentBinding) : EventBus.Subscriber, OnL
 		})
 	}
 
+	fun release() {
+		EventBus.unsubscribe(this)
+	}
+
 	override fun receive(data: EventBus.EventData) {
 		if (data is SystemEvent && data.source != EventSource.BREADCRUMB) {
 			Moirai.MAIN.post {
@@ -182,6 +186,12 @@ class AppBarManager(mainBinding: MainFragmentBinding) : EventBus.Subscriber, OnL
 			binding.breadcrumbBarContainer.animateLayoutMargins(R.dimen.spacingLarge, 200L)
 			binding.multiSelectBarContainer.fadeOut(200L)
 			binding.multiSelectBarContainer.animateLayoutMargins(R.dimen.spacingLarge, R.dimen.spacingZero, 200L)
+
+			// the breadcrumbs are resized as they come back, so they need to be put back at the current directory
+			binding.recyclerViewBreadcrumbs.postDelayed({
+				val count = binding.recyclerViewBreadcrumbs.adapter?.itemCount ?: 0
+				if (count > 0) binding.recyclerViewBreadcrumbs.scrollToPosition(count - 1)
+			}, 250L)
 		}
 
 		if (!force) toggleSearchMode() // to clear the filter, dismiss the IME, etc.

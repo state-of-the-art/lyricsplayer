@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+
+    <!-- the small buttons of the lyrics toolbars -->
+    <style name="LyricsChip">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">36dp</item>
+        <item name="android:minWidth">44dp</item>
+        <item name="android:paddingStart">@dimen/spacingMediumLarge</item>
+        <item name="android:paddingEnd">@dimen/spacingMediumLarge</item>
+        <item name="android:gravity">center</item>
+        <item name="android:background">@drawable/background_chip</item>
+        <item name="android:textColor">@color/chip_text</item>
+        <item name="android:textSize">@dimen/textMedium</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:maxLines">1</item>
+    </style>
+
+    <!-- the -/+ buttons that nudge a time -->
+    <style name="LyricsNudge" parent="LyricsChip">
+        <item name="android:layout_width">36dp</item>
+        <item name="android:layout_height">32dp</item>
+        <item name="android:minWidth">0dp</item>
+        <item name="android:paddingStart">0dp</item>
+        <item name="android:paddingEnd">0dp</item>
+        <item name="android:textSize">@dimen/textLarge</item>
+    </style>
+
+    <!-- a time in the inspector of the line editor -->
+    <style name="LyricsTime">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:minWidth">68dp</item>
+        <item name="android:gravity">center</item>
+        <item name="android:fontFamily">monospace</item>
+        <item name="android:textColor">@color/mainForeground</item>
+        <item name="android:textSize">@dimen/textMedium</item>
+        <item name="android:maxLines">1</item>
+    </style>
+
+    <style name="LyricsIconButton">
+        <item name="android:layout_width">40dp</item>
+        <item name="android:layout_height">36dp</item>
+        <item name="android:padding">@dimen/spacingMedium</item>
+        <item name="android:background">?android:attr/selectableItemBackgroundBorderless</item>
+        <item name="android:scaleType">fitCenter</item>
+    </style>
+
+</resources>

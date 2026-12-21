@@ -18,6 +18,7 @@ object EventSource {
     const val BREADCRUMB = 5
     const val FRAGMENT = 6
     const val SESSION = 7
+    const val LYRICS = 8
 }
 
 object EventType {
@@ -42,6 +43,7 @@ object EventType {
     const val CYCLE_REPEAT = 21
 
     const val METADATA_UPDATE = 30 // event to update the metadata (album|artist|total duration)
+    const val TRACK_CHANGE = 31 // the current track changed. Only its path, and title are known at this point (a METADATA_UPDATE follows when the rest is read)
 
     const val DIR_CHANGE = 40
 
@@ -56,4 +58,6 @@ object EventType {
     const val HIDE_SETTINGS = 62
 
     const val APP_FOREGROUNDED = 70
+
+    const val LYRICS_SETTINGS = 80 // how the lyrics are displayed was changed in the settings
 }

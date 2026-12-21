@@ -1,260 +1,129 @@
 package mohsen.muhammad.minimalist.data
 
-import android.content.SharedPreferences
-import mohsen.muhammad.minimalist.core.evt.EventBus
-import mohsen.muhammad.minimalist.core.ext.put
-import mohsen.muhammad.minimalist.data.files.FileCache
 import java.io.File
-import java.util.Collections
-import java.util.concurrent.ThreadLocalRandom
-import android.util.Log
-import mohsen.muhammad.minimalist.app.player.PlaybackManager
 
 /**
  * Created by muhammad.mohsen on 11/3/2018.
- * Holds playlist items, information about the playlist (shuffle, repeat modes, current index...
+ * Holds playlist items, information about the playlist (shuffle, repeat modes, current index...)
+ *
+ * It also decides what plays next. The rules:
+ * - repeat one: a finished track restarts; pressing next/previous still moves on
+ * - repeat (all): the playlist wraps around
+ * - repeat off: when the playlist runs out, playback continues with the next directory of the music library
+ *   (see [LibraryNavigator]), and stops once the whole library was played
+ *
+ * The class has no Android dependencies so that the above can be unit tested.
  */
+class Playlist(
+	private val store: Store,
+	lister: (File) -> List<File>,
+	private val musicRoot: () -> File
+) {
 
-class Playlist(private val preferences: SharedPreferences) {
+	/** persistence for the playlist (shared preferences in the app, a plain object in tests) */
+	interface Store {
+		var tracks: List<String>
+		var repeat: Int
+		var shuffle: Boolean
+	}
 
-	private val tracks: ArrayList<String> = preferences.getString(State.Key.PLAYLIST, null)?.split(";")
-		?.let { ArrayList(it) }
-		?: ArrayList()
+	/**
+	 * The result of moving through the playlist
+	 * @param path the track to play
+	 * @param directoryChanged the playlist was replaced with the tracks of another directory
+	 * @param wrapped there was nowhere to continue to, so we're back at the start (or the end, when going backwards)
+	 */
+	data class Step(val path: String, val directoryChanged: Boolean = false, val wrapped: Boolean = false)
 
-	private var index: Int = 0 // current index
+	private val navigator = LibraryNavigator(lister)
 
-	// stored attributes
+	private val tracks = ArrayList(store.tracks)
+	private val trackSet = HashSet(tracks) // for the explorer, which asks "is this in the playlist?" for every row
+
+	private var index = -1 // current index
+
+	// shuffle plays every track once (in a random order) before repeating anything
+	private var order = ArrayList<Int>()
+	private var orderPosition = 0
+
 	var repeat: Int
-		get() = preferences.getInt(State.Key.REPEAT, RepeatMode.INACTIVE)
-		set(value) = preferences.put(State.Key.REPEAT, value)
+		get() = store.repeat
+		set(value) { store.repeat = value }
 
 	var shuffle: Boolean
-		get() = preferences.getBoolean(State.Key.SHUFFLE, false)
-		set(value) = preferences.put(State.Key.SHUFFLE, value)
+		get() = store.shuffle
+		set(value) {
+			store.shuffle = value
+			if (value) reshuffle()
+		}
 
+	val size: Int
+		get() = tracks.size
+
+	val currentTrack: String?
+		get() = tracks.getOrNull(index)
+
+	init {
+		if (shuffle) reshuffle()
+	}
+
+	// replaces the playlist with the tracks of the directory that contains the given track
 	fun updateItems(trackPath: String) {
-		val tracks = FileCache.getMediaPathsByPath(trackPath)
-		index = tracks.indexOf(trackPath)
+		val dir = File(trackPath).parentFile
+		val siblings = if (dir != null) navigator.tracksOf(dir).map { it.absolutePath } else emptyList()
 
-		updateItems(tracks)
+		// the track may not be in the listing (e.g. an unsupported extension opened from outside)
+		setItems(if (siblings.contains(trackPath)) siblings else listOf(trackPath), trackPath)
 	}
 
 	fun updateItems(items: List<String>, append: Boolean = false) {
-		if (!append) tracks.clear()
-		tracks.addAll(items)
+		if (append) {
+			val added = items.filter { trackSet.add(it) } // skips what's already there
+			val firstNewIndex = tracks.size
+			tracks.addAll(added)
+			store.tracks = tracks
 
-		preferences.put(State.Key.PLAYLIST, items.joinToString(";"))
+			if (shuffle) { // the new tracks join the part that wasn't played yet
+				val remaining = ArrayList(order.drop(orderPosition + 1))
+				remaining.addAll(firstNewIndex until tracks.size)
+				remaining.shuffle()
+
+				order = ArrayList(order.take(orderPosition + 1))
+				order.addAll(remaining)
+			}
+
+		} else {
+			setItems(items, null)
+		}
+	}
+
+	private fun setItems(items: List<String>, current: String?) {
+		tracks.clear()
+		tracks.addAll(items)
+		trackSet.clear()
+		trackSet.addAll(items)
+		store.tracks = tracks
+
+		index = if (current != null) tracks.indexOf(current) else -1
+		if (shuffle) reshuffle()
 	}
 
 	fun contains(track: String): Boolean {
-		return tracks.contains(track)
+		return trackSet.contains(track)
 	}
 
-	fun getPreviousTrack(): String? {
-		if (tracks.size == 0) return null
-
-		when {
-			shuffle -> index = ThreadLocalRandom.current().nextInt(0, tracks.size) // first, check the shuffle state
-			index > 0 -> index-- // then, if we're not at the first track of the playlist, decrement by one!
-			else -> {
-				// At the beginning of the playlist
-				when (repeat) {
-					RepeatMode.REPEAT_ONE -> return tracks.getOrNull(index) // if the index was out-of-bounds, return null
-					RepeatMode.ACTIVE -> {
-						Log.d("RecursivePrevTrack", "Repeat active: $index")
-						index = tracks.size - 1
-						return tracks.getOrNull(index)
-					}
-					RepeatMode.INACTIVE -> {
-						Log.d("RecursivePrevTrack", "Repeat inactive: $index")
-						// It reached the beginning of the folder, so looking for the previous one
-						val trackFile = getPreviousRecursiveTrack(State.currentDirectory)
-						if (trackFile != null) {
-							// Updating player & playlist with the new directory
-							EventBus.send(
-								SystemEvent(
-									EventSource.EXPLORER,
-									EventType.PLAY_ITEM,
-									trackFile.absolutePath
-								)
-							)
-							return trackFile.absolutePath
-						} else {
-							Log.e("getPreviousTrack", "Unable to find previous track to play")
-							// If no previous track found, wrap to the end of current playlist
-							index = tracks.size - 1
-							return tracks.getOrNull(index)
-						}
-					}
-				}
-			}
-		}
-
-		return tracks.getOrNull(index)
-	}
-
-	// the onComplete param indicates whether we're requesting the next track upon completion of playing the current track,
-	// or by clicking the "Next" button
-	fun getNextTrack(onComplete: Boolean): String? {
-		if (tracks.size == 0) return null
-
-		when {
-			// first, check the shuffle state
-			shuffle -> index = ThreadLocalRandom.current().nextInt(0, tracks.size) // nextInt is exclusive.
-
-			// then the repeat stuff
-			repeat == RepeatMode.REPEAT_ONE -> return tracks.getOrNull(index) // if the index was out-of-bounds, return null
-			repeat == RepeatMode.ACTIVE -> {
-				Log.d("RecursiveNextTrack", "Repeat active: $index")
-				index = (index + 1) % tracks.size
-				return tracks.getOrNull(index)
-			}
-			repeat == RepeatMode.INACTIVE -> {
-				Log.d("RecursiveNextTrack", "Repeat inactive: $index")
-				index = (index + 1) % tracks.size
-				if (index == 0) {
-					// It played the whole folder, so looking for the next one
-					val trackFile = getNextRecursiveTrack(State.currentDirectory)
-					if (trackFile != null) {
-						// Updating player & playlist with the new directory
-						EventBus.send(
-							SystemEvent(
-								EventSource.EXPLORER,
-								EventType.PLAY_ITEM,
-								trackFile.absolutePath
-							)
-						)
-					} else {
-						Log.e("getNextTrack", "Unable to find next track to play")
-					}
-					return trackFile?.absolutePath
-				}
-			}
-		}
-
-		return tracks.getOrNull(index)
-	}
-
-	private fun lookUpFirstTrackInDir(dir: File): File? {
-		val items = FileCache.getExplorerFilesByDirectory(dir)
-		for (i in items) {
-			if (i.isDirectory) {
-				val track = lookUpFirstTrackInDir(i)
-				if (track != null) {
-					return track
-				}
-			} else {
-				return i
-			}
-		}
-		return null
-	}
-
-	private fun getNextRecursiveTrack(dir: File): File? {
-		Log.d("RecursiveNextTrack", "Looking for next track from directory: ${dir.absolutePath}")
-		
-		// Get all directories in depth-first order starting from music root
-		val allDirs = getAllDirectoriesInOrder(File(State.musicDirectory))
-		
-		// Find current directory index
-		val currentIndex = allDirs.indexOfFirst { it.absolutePath == dir.absolutePath }
-		if (currentIndex == -1) {
-			Log.w("RecursiveNextTrack", "Current directory not found in music directory tree")
-			// Fallback: start from beginning
-			return lookUpFirstTrackInDir(File(State.musicDirectory))
-		}
-		
-		// Look for next directory with tracks
-		for (i in (currentIndex + 1) until allDirs.size) {
-			val nextDir = allDirs[i]
-			val track = lookUpFirstTrackInDir(nextDir)
-			if (track != null) {
-				Log.d("RecursiveNextTrack", "Found next track: ${track.absolutePath}")
-				return track
-			}
-		}
-		
-		// If we've reached the end, wrap around to the beginning
-		Log.d("RecursiveNextTrack", "Reached end, wrapping to beginning")
-		return lookUpFirstTrackInDir(File(State.musicDirectory))
-	}
-	
-	private fun getAllDirectoriesInOrder(rootDir: File): List<File> {
-		val result = mutableListOf<File>()
-		collectDirectoriesDepthFirst(rootDir, result)
-		return result
-	}
-	
-	private fun collectDirectoriesDepthFirst(dir: File, result: MutableList<File>) {
-		if (!dir.exists() || !dir.isDirectory) return
-		
-		val items = FileCache.getExplorerFilesByDirectory(dir)
-		val directories = items.filter { it.isDirectory }
-		val hasFiles = items.any { !it.isDirectory }
-		
-		// First, recursively collect all subdirectories
-		for (subDir in directories) {
-			collectDirectoriesDepthFirst(subDir, result)
-		}
-		
-		// Then add current directory if it has files
-		if (hasFiles) {
-			result.add(dir)
-		}
-	}
-
-	private fun getPreviousRecursiveTrack(dir: File): File? {
-		Log.d("RecursivePrevTrack", "Looking for previous track from directory: ${dir.absolutePath}")
-		
-		// Get all directories in depth-first order starting from music root
-		val allDirs = getAllDirectoriesInOrder(File(State.musicDirectory))
-		
-		// Find current directory index
-		val currentIndex = allDirs.indexOfFirst { it.absolutePath == dir.absolutePath }
-		if (currentIndex == -1) {
-			Log.w("RecursivePrevTrack", "Current directory not found in music directory tree")
-			// Fallback: start from end
-			return lookUpLastTrackInDir(File(State.musicDirectory))
-		}
-		
-		// Look for previous directory with tracks (going backwards)
-		for (i in (currentIndex - 1) downTo 0) {
-			val prevDir = allDirs[i]
-			val track = lookUpLastTrackInDir(prevDir)
-			if (track != null) {
-				Log.d("RecursivePrevTrack", "Found previous track: ${track.absolutePath}")
-				return track
-			}
-		}
-		
-		// If we've reached the beginning, wrap around to the end
-		Log.d("RecursivePrevTrack", "Reached beginning, wrapping to end")
-		return lookUpLastTrackInDir(File(State.musicDirectory))
-	}
-
-	private fun lookUpLastTrackInDir(dir: File): File? {
-		val items = FileCache.getExplorerFilesByDirectory(dir)
-		// Process in reverse order to find the last track
-		for (i in items.reversed()) {
-			if (i.isDirectory) {
-				val track = lookUpLastTrackInDir(i)
-				if (track != null) {
-					return track
-				}
-			} else {
-				return i
-			}
-		}
-		return null
-	}
+	fun isEmpty() = tracks.isEmpty()
 
 	fun getTrackByIndex(index: Int): String? {
 		return tracks.getOrNull(index)
 	}
 
-	// sets the index of the current track (may return -1 if the track was deleted for example)
+	// sets the index of the current track (may end up at -1 if the track isn't in the playlist)
 	fun setTrack(currentTrackPath: String) {
 		index = tracks.indexOf(currentTrackPath)
+
+		// when the track wasn't reached through next/previous, it becomes the start of the shuffled order
+		if (shuffle && order.getOrNull(orderPosition) != index) reshuffle()
 	}
 
 	fun toggleShuffle() {
@@ -264,17 +133,155 @@ class Playlist(private val preferences: SharedPreferences) {
 		repeat = RepeatMode.list[(repeat + 1) % RepeatMode.list.size]
 	}
 
-	fun isEmpty() = tracks.isEmpty()
+	/**
+	 * The next track to play.
+	 * @param onComplete whether we're asking because the current track finished, or because the user pressed "Next"
+	 */
+	fun next(onComplete: Boolean): Step? {
+		if (tracks.isEmpty()) return null
 
-	// Helper functions for directory navigation
-	fun getNextDirectoryTrack(): String? {
-		val trackFile = getNextRecursiveTrack(State.currentDirectory)
-		return trackFile?.absolutePath
+		if (onComplete && repeat == RepeatMode.REPEAT_ONE) {
+			return (currentTrack ?: tracks.first()).let { Step(it) }
+		}
+
+		if (shuffle) {
+			if (orderPosition < order.size - 1) {
+				orderPosition++
+				index = order[orderPosition]
+				return Step(tracks[index])
+			}
+		} else if (index < tracks.size - 1) {
+			index++
+			return Step(tracks[index])
+		}
+
+		// that was the last track of the playlist...
+		if (repeat != RepeatMode.ACTIVE) {
+			nextDirectory()?.let { return it }
+		}
+
+		// ...and there's nowhere else to go
+		return wrapToStart(wrapped = repeat != RepeatMode.ACTIVE)
 	}
 
-	fun getPreviousDirectoryTrack(): String? {
-		val trackFile = getPreviousRecursiveTrack(State.currentDirectory)
-		return trackFile?.absolutePath
+	/** The previous track */
+	fun previous(): Step? {
+		if (tracks.isEmpty()) return null
+
+		if (shuffle) {
+			if (orderPosition > 0) {
+				orderPosition--
+				index = order[orderPosition]
+				return Step(tracks[index])
+			}
+		} else if (index > 0) {
+			index--
+			return Step(tracks[index])
+		}
+
+		if (repeat != RepeatMode.ACTIVE) {
+			val dir = currentDirectory()
+			val track = if (dir != null) navigator.previousBefore(dir, musicRoot()) else null
+			if (track != null) return switchDirectory(track.absolutePath)
+		}
+
+		return wrapToEnd(wrapped = repeat != RepeatMode.ACTIVE)
+	}
+
+	/** The first track of the next directory of the library (wraps around to the beginning of the library) */
+	fun nextDirectory(wrap: Boolean = false): Step? {
+		val root = musicRoot()
+		val dir = currentDirectory() ?: return null
+
+		var track = navigator.nextAfter(dir, root)
+		var wrapped = false
+		if (track == null && wrap) {
+			track = navigator.firstTrack(root)
+			wrapped = true
+		}
+
+		// wrapping around a library that only has this one directory isn't a directory change
+		if (track == null || track.parentFile?.let { LibraryNavigator.samePath(it, dir) } == true) return null
+
+		return switchDirectory(track.absolutePath).copy(wrapped = wrapped)
+	}
+
+	/** The first track of the previous directory of the library (wraps around to the end of the library) */
+	fun previousDirectory(wrap: Boolean = false): Step? {
+		val root = musicRoot()
+		val dir = currentDirectory() ?: return null
+
+		var last = navigator.previousBefore(dir, root)
+		var wrapped = false
+		if (last == null && wrap) {
+			last = navigator.lastTrack(root)
+			wrapped = true
+		}
+
+		val previousDir = last?.parentFile ?: return null
+		if (LibraryNavigator.samePath(previousDir, dir)) return null
+
+		// skipping back a directory starts that directory from its first track
+		val first = navigator.tracksOf(previousDir).firstOrNull() ?: return null
+		return switchDirectory(first.absolutePath).copy(wrapped = wrapped)
+	}
+
+	// the directory that's playing...which isn't necessarily the one the explorer is showing!
+	private fun currentDirectory(): File? {
+		val track = currentTrack ?: tracks.lastOrNull() ?: return null
+		return File(track).parentFile
+	}
+
+	private fun switchDirectory(trackPath: String): Step {
+		updateItems(trackPath)
+
+		// a shuffled playlist doesn't have to start with the directory's first track
+		if (shuffle && tracks.size > 1) {
+			order.shuffle()
+			orderPosition = 0
+			index = order[0]
+		}
+
+		return Step(tracks.getOrNull(index) ?: trackPath, directoryChanged = true)
+	}
+
+	private fun wrapToStart(wrapped: Boolean): Step {
+		if (shuffle) {
+			reshuffle(keepCurrentFirst = false)
+			index = order[0]
+		} else {
+			index = 0
+		}
+		return Step(tracks[index], wrapped = wrapped)
+	}
+	private fun wrapToEnd(wrapped: Boolean): Step {
+		if (shuffle) {
+			reshuffle(keepCurrentFirst = false)
+			orderPosition = order.size - 1
+			index = order[orderPosition]
+		} else {
+			index = tracks.size - 1
+		}
+		return Step(tracks[index], wrapped = wrapped)
+	}
+
+	private fun reshuffle(keepCurrentFirst: Boolean = true) {
+		val previous = index
+		order = ArrayList(tracks.indices.toList())
+		order.shuffle()
+		orderPosition = 0
+
+		if (order.size < 2) return
+
+		if (keepCurrentFirst && previous in order.indices) {
+			// what's playing is the start of the shuffled order
+			order.remove(previous)
+			order.add(0, previous)
+
+		} else if (!keepCurrentFirst && order[0] == previous) {
+			// don't start a new round with the track that just finished
+			order.add(order.removeAt(0))
+		}
 	}
 
 	object RepeatMode {

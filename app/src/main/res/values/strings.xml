@@ -1,7 +1,7 @@
 <resources>
 
-	<string name="appName">Minimalist</string>
-	<string name="minimalistMusicPlayer">Minimalist Music Player</string>
+	<string name="appName">LyricPlayer</string>
+	<string name="minimalistMusicPlayer">LyricPlayer</string>
 	<string name="welcomeMessage">Welcome!</string>
 
 	<string name="descriptionRecyclerItemTypeTrack">track</string>
@@ -55,6 +55,76 @@
 
 	<!-- Lyrics strings -->
 	<string name="no_lyrics_found">No lyrics found</string>
-	<string name="enter_lyrics_here">Enter lyrics here...</string>
+	<string name="no_lyrics_hint">Tap the pencil to add some</string>
+	<string name="enter_lyrics_here">Enter lyrics here…</string>
+
+	<string name="lyrics_mode_sync">Sync</string>
+	<string name="lyrics_mode_edit">Edit</string>
+	<string name="lyrics_sync_hint">Tap each line the moment it starts</string>
+	<string name="lyrics_sync_hint_paused">Start playback, then tap each line the moment it starts</string>
+	<string name="lyrics_edit_hint">Editing the lyrics file as text</string>
+	<string name="lyrics_edit_hint_unsaved_sync">Your new timestamps are in here, not saved yet</string>
+	<string name="lyrics_discard_title">Discard changes?</string>
+	<string name="lyrics_discard_message">The changes you made to the lyrics weren\'t saved.</string>
+	<string name="lyrics_discard">Discard</string>
+	<string name="lyrics_keep_editing">Keep editing</string>
+	<string name="lyrics_saved">Lyrics saved as %1$s</string>
+	<string name="lyrics_save_failed">Couldn\'t save the lyrics. Check the storage permission.</string>
+	<string name="lyrics_changes_dropped">Track changed, unsaved lyrics changes were dropped</string>
+
+	<string name="cantPlay">Can\'t play %1$s</string>
+	<string name="emptyDirectory">Nothing to play here</string>
+
+	<!-- Lyrics tools: sync toolbar, line editor, search, highlight styles -->
+	<string name="lyrics_sync_hint_ripple">Tap a line the moment it starts: the lines after it move along</string>
+	<string name="lyrics_sync_hint_words">Press a word when it starts, and follow the singing along the line with your finger</string>
+	<string name="lyrics_edit_hint_lines">Tap the text to edit it. Times are below, when a line is picked</string>
+	<string name="lyrics_shift_back">Move all lines earlier</string>
+	<string name="lyrics_shift_forward">Move all lines later</string>
+	<string name="lyrics_shift_back_label" translatable="false">−0.1 s</string>
+	<string name="lyrics_shift_forward_label" translatable="false">+0.1 s</string>
+	<string name="lyrics_shift_value" translatable="false">%1$s s</string>
+	<string name="lyrics_shift_nothing">No line is synced yet</string>
+	<string name="lyrics_ripple">Ripple</string>
+	<string name="lyrics_ripple_on">Tapping a line moves the lines after it too</string>
+	<string name="lyrics_ripple_off">Tapping a line moves that line only</string>
+	<string name="lyrics_words">Words</string>
+	<string name="lyrics_search">Find lyrics</string>
+	<string name="lyrics_editor_text">As text</string>
+	<string name="lyrics_editor_lines">By line</string>
+	<string name="lyrics_inspector_line">Line</string>
+	<string name="lyrics_minus" translatable="false">−</string>
+	<string name="lyrics_plus" translatable="false">+</string>
+	<string name="lyrics_earlier">Earlier</string>
+	<string name="lyrics_later">Later</string>
+	<string name="lyrics_set_now">Set to the playback position</string>
+	<string name="lyrics_play_line">Play from this line</string>
+	<string name="lyrics_delete_line">Delete the line</string>
+	<string name="lyrics_not_synced" translatable="false">--:--.--</string>
+	<string name="lyrics_segment_none">This word isn\'t timed</string>
+	<string name="lyrics_segment_empty">Empty line</string>
+	<string name="lyrics_search_title">Find lyrics online</string>
+	<string name="lyrics_search_track">Title</string>
+	<string name="lyrics_search_artist">Artist</string>
+	<string name="lyrics_search_note">The title and artist are sent to lrclib.net</string>
+	<string name="lyrics_search_go">Search</string>
+	<string name="lyrics_search_cancel">Cancel</string>
+	<string name="lyrics_search_progress">Searching…</string>
+	<string name="lyrics_search_empty">Nothing found</string>
+	<string name="lyrics_search_failed">Couldn\'t search. Check the internet connection.</string>
+	<string name="lyrics_search_results">%1$d found</string>
+	<string name="lyrics_search_synced">synced</string>
+	<string name="lyrics_search_plain">text only</string>
+	<string name="lyrics_search_use">Use these</string>
+	<string name="lyrics_search_back">Back</string>
+	<string name="lyrics_search_loaded">Lyrics are in the editor, not saved yet</string>
+	<string name="lyricsHighlight">Lyrics highlight</string>
+	<string name="lyricsHighlightFill">Fill</string>
+	<string name="lyricsHighlightUnderline">Underline</string>
+	<string name="lyricsHighlightKaraoke">Karaoke</string>
+	<string name="lyricsHighlightFire">Fire</string>
+	<string name="lyricsHighlightWater">Water</string>
+	<string name="lyricsHighlightNeon">Neon</string>
+	<string name="lyricsHighlightRainbow">Rainbow</string>
 
 </resources>

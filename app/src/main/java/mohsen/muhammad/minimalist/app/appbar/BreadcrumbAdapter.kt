@@ -9,7 +9,6 @@ import mohsen.muhammad.minimalist.core.OnListItemClickListener
 import mohsen.muhammad.minimalist.data.ItemType
 import mohsen.muhammad.minimalist.databinding.BreadcrumbBarItemBinding
 import java.io.File
-import java.util.*
 
 
 /**
@@ -30,7 +29,7 @@ class BreadcrumbAdapter(file: File, private val interactionListener: OnListItemC
 	}
 
 	override fun onBindViewHolder(holder: CrumbViewHolder, position: Int) {
-		val file = File(crumbs.subList(0, position + 1).joinToString("/"))
+		val file = File("/" + crumbs.subList(0, position + 1).joinToString("/"))
 
 		with(holder) {
 			crumbText.text = file.name
@@ -46,27 +45,24 @@ class BreadcrumbAdapter(file: File, private val interactionListener: OnListItemC
 	}
 
 	internal fun update(file: File) {
-		val crumbList = ArrayList(file.absolutePath.split("/"))
-		crumbList.removeAt(0)
+		val crumbList = file.absolutePath.split("/").drop(1) // drop the empty crumb
 
-		// if you're at the same directory, don't do anything
-		if (crumbList[crumbList.size - 1] == crumbs[crumbs.size - 1] && crumbList.size == crumbs.size) return
+		// what stays is whatever the old and new paths have in common
+		var common = 0
+		while (common < crumbs.size && common < crumbList.size && crumbs[common] == crumbList[common]) common++
 
-		// +ve means that we're going deeper
-		// -ve means that we're going back
-		val navigationSteps = crumbList.size - crumbs.size
+		// what follows is removed...
+		val removedCount = crumbs.size - common
+		if (removedCount > 0) {
+			for (i in crumbs.size - 1 downTo common) crumbs.removeAt(i)
+			notifyItemRangeRemoved(common, removedCount)
+		}
 
-		// only one can be added at a time
-		if (navigationSteps > 0) {
-			crumbs.add(crumbList[crumbList.size - 1]) // add the new crumb
-			notifyItemInserted(crumbs.size - 1)
-
-		} else { // one or more crumbs can be removed
-			val initialSize = crumbs.size
-			for (i in initialSize - 1 downTo initialSize + navigationSteps) crumbs.removeAt(i)
-
-			// starting position will be the final size (last index of the updated list + 1)
-			notifyItemRangeRemoved(crumbs.size, -navigationSteps)
+		// ...and replaced with the rest of the new path
+		val addedCount = crumbList.size - common
+		if (addedCount > 0) {
+			crumbs.addAll(crumbList.subList(common, crumbList.size))
+			notifyItemRangeInserted(common, addedCount)
 		}
 	}
 

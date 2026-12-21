@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources xmlns:tools="http://schemas.android.com/tools">
-	<string name="appName">Minimalista</string>
-	<string name="minimalistMusicPlayer">Player de Música Minimalista</string>
+	<string name="appName">LyricPlayer</string>
+	<string name="minimalistMusicPlayer">LyricPlayer</string>
 	<string name="welcomeMessage">Bem-vindo!</string>
 	<string name="descriptionRecyclerItemTypeTrack">faixa de áudio</string>
 	<string name="permissionMessage">É necessária permissão de armazenamento</string>
@@ -39,5 +39,77 @@
 	<string name="equalizer">Equalizador</string>
 	<string name="noEqualizer">Nenhum equalizador encontrado</string>
 	<string name="playbackSpeed">Velocidade de reprodução</string>
+	<string name="musicDirectory">Pasta de músicas</string>
+	<string name="change_mode">Mudar modo</string>
+	<string name="cancel">Cancelar</string>
+	<string name="save">Salvar</string>
+
+	<!-- Lyrics strings -->
+	<string name="no_lyrics_found">Nenhuma letra encontrada</string>
+	<string name="no_lyrics_hint">Toque no lápis para adicionar</string>
+	<string name="enter_lyrics_here">Digite a letra aqui…</string>
+
+	<string name="lyrics_mode_sync">Sincronizar</string>
+	<string name="lyrics_mode_edit">Editar</string>
+	<string name="lyrics_sync_hint">Toque em cada linha no momento em que ela começa</string>
+	<string name="lyrics_sync_hint_paused">Inicie a reprodução e toque em cada linha no momento em que ela começa</string>
+	<string name="lyrics_edit_hint">Editando o arquivo da letra como texto</string>
+	<string name="lyrics_edit_hint_unsaved_sync">Os novos tempos estão aqui, ainda não salvos</string>
+	<string name="lyrics_discard_title">Descartar alterações?</string>
+	<string name="lyrics_discard_message">As alterações feitas na letra não foram salvas.</string>
+	<string name="lyrics_discard">Descartar</string>
+	<string name="lyrics_keep_editing">Continuar editando</string>
+	<string name="lyrics_saved">Letra salva como %1$s</string>
+	<string name="lyrics_save_failed">Não foi possível salvar a letra. Verifique a permissão de armazenamento.</string>
+	<string name="lyrics_changes_dropped">A faixa mudou; as alterações não salvas da letra foram descartadas</string>
+
+	<string name="cantPlay">Não foi possível reproduzir %1$s</string>
+	<string name="emptyDirectory">Nada para reproduzir aqui</string>
+
+	<!-- Lyrics tools: sync toolbar, line editor, search, highlight styles -->
+	<string name="lyrics_sync_hint_ripple">Toque em uma linha quando ela começar: as linhas seguintes acompanham</string>
+	<string name="lyrics_sync_hint_words">Pressione uma palavra quando ela começar e acompanhe o canto ao longo da linha com o dedo</string>
+	<string name="lyrics_edit_hint_lines">Toque no texto para editar. Os tempos ficam abaixo, quando uma linha é escolhida</string>
+	<string name="lyrics_shift_back">Adiantar todas as linhas</string>
+	<string name="lyrics_shift_forward">Atrasar todas as linhas</string>
+	<string name="lyrics_shift_nothing">Nenhuma linha foi sincronizada ainda</string>
+	<string name="lyrics_ripple">Em cadeia</string>
+	<string name="lyrics_ripple_on">Tocar em uma linha move também as linhas seguintes</string>
+	<string name="lyrics_ripple_off">Tocar em uma linha move apenas essa linha</string>
+	<string name="lyrics_words">Palavras</string>
+	<string name="lyrics_search">Buscar letra</string>
+	<string name="lyrics_editor_text">Como texto</string>
+	<string name="lyrics_editor_lines">Por linha</string>
+	<string name="lyrics_inspector_line">Linha</string>
+	<string name="lyrics_earlier">Mais cedo</string>
+	<string name="lyrics_later">Mais tarde</string>
+	<string name="lyrics_set_now">Definir para a posição atual</string>
+	<string name="lyrics_play_line">Tocar a partir desta linha</string>
+	<string name="lyrics_delete_line">Excluir a linha</string>
+	<string name="lyrics_segment_none">Esta palavra não tem tempo</string>
+	<string name="lyrics_segment_empty">Linha vazia</string>
+	<string name="lyrics_search_title">Buscar letra online</string>
+	<string name="lyrics_search_track">Título</string>
+	<string name="lyrics_search_artist">Artista</string>
+	<string name="lyrics_search_note">O título e o artista são enviados para lrclib.net</string>
+	<string name="lyrics_search_go">Buscar</string>
+	<string name="lyrics_search_cancel">Cancelar</string>
+	<string name="lyrics_search_progress">Buscando…</string>
+	<string name="lyrics_search_empty">Nada encontrado</string>
+	<string name="lyrics_search_failed">Não foi possível buscar. Verifique a conexão com a internet.</string>
+	<string name="lyrics_search_results">%1$d encontradas</string>
+	<string name="lyrics_search_synced">sincronizada</string>
+	<string name="lyrics_search_plain">só texto</string>
+	<string name="lyrics_search_use">Usar esta</string>
+	<string name="lyrics_search_back">Voltar</string>
+	<string name="lyrics_search_loaded">A letra está no editor, ainda não foi salva</string>
+	<string name="lyricsHighlight">Destaque da letra</string>
+	<string name="lyricsHighlightFill">Preenchimento</string>
+	<string name="lyricsHighlightUnderline">Sublinhado</string>
+	<string name="lyricsHighlightKaraoke">Karaokê</string>
+	<string name="lyricsHighlightFire">Fogo</string>
+	<string name="lyricsHighlightWater">Água</string>
+	<string name="lyricsHighlightNeon">Neon</string>
+	<string name="lyricsHighlightRainbow">Arco-íris</string>
 
 </resources>

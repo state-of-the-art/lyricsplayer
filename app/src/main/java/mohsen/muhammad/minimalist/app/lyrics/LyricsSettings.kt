@@ -15,6 +15,7 @@ class LyricsSettings(context: Context) {
         private const val KEY_PARTY_COLORS_ENABLED = "party_colors_enabled"
         private const val KEY_HIGHLIGHT_OPACITY = "highlight_opacity"
         private const val KEY_WORD_HIGHLIGHT_ENABLED = "word_highlight_enabled"
+        private const val KEY_HIGHLIGHT_STYLE = "highlight_style"
     }
 
     /**
@@ -44,6 +45,13 @@ class LyricsSettings(context: Context) {
     var wordHighlightingEnabled: Boolean
         get() = prefs.getBoolean(KEY_WORD_HIGHLIGHT_ENABLED, true)
         set(value) = prefs.edit().putBoolean(KEY_WORD_HIGHLIGHT_ENABLED, value).apply()
+
+    /**
+     * How the sung part of the current line is highlighted
+     */
+    var highlightStyle: HighlightStyle
+        get() = HighlightStyle.fromKey(prefs.getString(KEY_HIGHLIGHT_STYLE, null))
+        set(value) = prefs.edit().putString(KEY_HIGHLIGHT_STYLE, value.name).apply()
 
     /**
      * Get highlight opacity as integer alpha value (0-255)

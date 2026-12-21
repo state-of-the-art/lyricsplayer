@@ -179,3 +179,9 @@ fun View.setHeight(height: Int) {
 
 	this.layoutParams = layoutParams
 }
+
+// changes the fill color of a view that has the R.drawable.background_extended_view background (i.e. the Extended* views)
+fun View.setFillColor(@androidx.annotation.ColorInt color: Int) {
+	val backgroundShape = (background as? LayerDrawable)?.findDrawableByLayerId(R.id.roundedCardShape) as? GradientDrawable ?: return
+	backgroundShape.setColor(color)
+}

@@ -1,48 +1,45 @@
 package mohsen.muhammad.minimalist.app.lyrics
 
-import android.widget.EditText
-import android.widget.TextView
+import android.content.Context
+import android.graphics.Rect
+import android.view.View
+import android.view.ViewTreeObserver
+import android.view.inputmethod.InputMethodManager
 import android.widget.Toast
-import androidx.fragment.app.Fragment
-import androidx.lifecycle.viewmodel.viewModelFactory
+import androidx.appcompat.app.AlertDialog
+import androidx.core.view.updatePadding
 import androidx.viewpager2.widget.ViewPager2
+import mohsen.muhammad.minimalist.R
 import mohsen.muhammad.minimalist.app.player.PlaybackManager
 import mohsen.muhammad.minimalist.app.player.PlayerControlsManager
+import mohsen.muhammad.minimalist.core.Moirai
+import mohsen.muhammad.minimalist.core.OnTextChangeListener
 import mohsen.muhammad.minimalist.core.evt.EventBus
+import mohsen.muhammad.minimalist.data.EventSource
 import mohsen.muhammad.minimalist.data.EventType
 import mohsen.muhammad.minimalist.data.State
 import mohsen.muhammad.minimalist.data.SystemEvent
 import mohsen.muhammad.minimalist.databinding.MainFragmentBinding
+import mohsen.muhammad.minimalist.databinding.PageLyricsBinding
 import java.io.File
 
 /**
- * Manages lyrics display and integration with the music player
+ * Manages the lyrics page: loading the lyrics of the current track, keeping them in step with the playback, and the modes that they can be in.
+ *
+ * The page is always in one of three modes:
+ * - VIEW: the lyrics are displayed, and they follow the playback
+ * - SYNC: the lines are listed with their timestamps, and tapping a line stamps it with the current playback position
+ * - EDIT: the lyrics are edited, either line by line the way they're displayed (the default), or as the text of the lyrics file
+ *
+ * The mode button cycles through them (VIEW > SYNC > EDIT > VIEW), "cancel" goes back to VIEW, and so does "save" (after saving).
+ * Nothing that was changed is thrown away without asking first.
  */
 class LyricsManager(
-    private val fragment: Fragment,
-    private val binding: MainFragmentBinding
+    private val mainBinding: MainFragmentBinding,
+    private val page: PageLyricsBinding,
+    private val controls: PlayerControlsManager,
+    private val storagePermissionManager: StoragePermissionManager
 ) : EventBus.Subscriber {
-
-    private var viewPager: ViewPager2? = null
-    private var lrcView: LrcView? = null
-    private var playerControlsManager: PlayerControlsManager? = null
-    private var adapter: ExplorerLyricsAdapter? = null
-    private var lyricsSettings: LyricsSettings? = null
-    private var storagePermissionManager: StoragePermissionManager? = null
-
-    private var lyricsType = LyricsType.NONE
-    private var isTrackPlaying = false
-    private var isSyncMode = false
-    private var isEditMode = false
-    private var changeModeButtonListener: OnChangeModeButtonListener? = null
-    private var currentEditText: String = ""
-    private var editTextEditor: EditText? = null
-
-    enum class LyricsType {
-        NONE,
-        SYNCED_LYRICS,
-        TEXT_LYRICS
-    }
 
     enum class Mode {
         VIEW,
@@ -50,580 +47,626 @@ class LyricsManager(
         EDIT
     }
 
-    fun initialize(pcm: PlayerControlsManager) {
-        EventBus.subscribe(this)
-        // Initialize settings with the application context
-        lyricsSettings = LyricsSettings(binding.root.context.applicationContext)
-        // Initialize storage permission manager
-        storagePermissionManager = StoragePermissionManager(fragment)
-        storagePermissionManager?.initialize()
-        playerControlsManager = pcm
-        setupViewPager()
-    }
+    private val context = mainBinding.root.context
+    private val pager = mainBinding.viewPagerExplorerLyrics
+    private val lrcView = page.lyricsView
+    private val editor = page.editModeTextEditor
+    private val inputMethodManager = context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager?
 
-    fun cleanup() {
-        EventBus.unsubscribe(this)
-        adapter?.cleanup()
-        stopLyricsUpdate()
-    }
+    private var mode = Mode.VIEW
 
-    private fun setupViewPager() {
-        // Use the static ViewPager2 from the layout
-        viewPager = binding.viewPagerExplorerLyrics
+    // what's loaded
+    private var trackPath = ""
+    private var lyrics: LrcUtils.ParsedLyrics? = null
+    private var lyricsText = "" // the content of the lyrics file, as is
+    private var isLoading = false
+    private var loadToken = 0
 
-        // Set up adapter
-        adapter = ExplorerLyricsAdapter().apply {
-            setLyricsManager(this@LyricsManager)
-            viewPager?.let { setViewPager(it) }
-            initialize() // Subscribe to EventBus
+    // EDIT mode has two editors: the line editor (the lyrics as they're displayed, with the text, and the times editable in place),
+    // and the text editor (the lyrics file, as is)
+    private val lineEditor = LyricsLineEditor(page)
+    private var isLineEditing = true
+    private var lineEditorText = "" // what the line editor was given to start with (it's not necessarily what's in the lyrics file)
+
+    private val searchDialog = LyricsSearchDialog(context)
+    private var isSaving = false
+
+    private var autoSwitchPath: String? = null // the track that the user asked for (the lyrics page is shown when its lyrics are in)
+    private var isStarted = false
+    private var isReleased = false
+    private var isKeyboardVisible = false
+    private val pagerBottomPadding = pager.paddingBottom
+    private var discardDialog: AlertDialog? = null
+
+    private val isOnLyricsPage: Boolean
+        get() = pager.currentItem == ExplorerLyricsAdapter.LYRICS_PAGE
+
+    private val hasUnsavedChanges: Boolean
+        get() = when (mode) {
+            Mode.VIEW -> false
+            Mode.SYNC -> lrcView.hasUnsavedChanges()
+            Mode.EDIT -> editedText != lyricsText
         }
-        viewPager?.adapter = adapter
 
-        // Always start with explorer page and enable user input
-        viewPager?.setCurrentItem(ExplorerLyricsAdapter.EXPLORER_PAGE, false)
-        viewPager?.isUserInputEnabled = true
+    // what the editor that's in use amounts to
+    // (the line editor writes the file its own way, so what it was given only counts as changed when something was actually edited)
+    private val editedText: String
+        get() = when {
+            !isLineEditing -> editor.text.toString()
+            lineEditor.isModified -> lineEditor.serialize()
+            else -> lineEditorText
+        }
 
-        // Set up page change callback to handle lyrics updates
-        viewPager?.registerOnPageChangeCallback(object : ViewPager2.OnPageChangeCallback() {
-            override fun onPageSelected(position: Int) {
-                android.util.Log.d("LyricsManager", "Page selected: $position")
-                when (position) {
-                    ExplorerLyricsAdapter.EXPLORER_PAGE -> {
-                        stopLyricsUpdate()
-                        playerControlsManager?.updateChangeModeButtonVisibility()
-                    }
-                    ExplorerLyricsAdapter.LYRICS_PAGE -> {
-                        android.util.Log.d("LyricsManager", "Lyrics page selected, checking if update needed")
-                        if (lyricsType != LyricsType.NONE) {
-                            android.util.Log.d("LyricsManager", "Starting lyrics update from page callback")
-                            startLyricsUpdate()
-                        } else {
-                            android.util.Log.d("LyricsManager", "Not starting lyrics update: isTrackPlaying=$isTrackPlaying, lyricsType=$lyricsType")
-                        }
-                        playerControlsManager?.updateChangeModeButtonVisibility()
-                    }
-                }
-            }
+    // region ticker
 
-            override fun onPageScrollStateChanged(state: Int) {
-                super.onPageScrollStateChanged(state)
-                // Additional check when scrolling is complete
-                if (state == ViewPager2.SCROLL_STATE_IDLE && isLyricsPageVisible()) {
-                    android.util.Log.d("LyricsManager", "Page scroll idle on lyrics page, checking update")
-                    if (isTrackPlaying && lyricsType != LyricsType.NONE) {
-                        startLyricsUpdate()
-                    }
-                }
+    // there's only ever one of these running, and only while there's something to animate:
+    // i.e. the lyrics are on the screen, and the track is playing
+    private var isTicking = false
+    private val ticker = object : Runnable {
+        override fun run() {
+            if (!isTicking) return
+
+            // most of the time, 10 times a second is plenty...words that are highlighted as they're sung need every frame, though
+            val needsEveryFrame = updateTime()
+            if (needsEveryFrame) lrcView.postOnAnimation(this)
+            else Moirai.MAIN.postDelayed(this, TICK_PERIOD)
+        }
+    }
+
+    private fun stopTicker() {
+        isTicking = false
+        Moirai.MAIN.removeCallbacks(ticker)
+        lrcView.removeCallbacks(ticker)
+    }
+
+    // tells whatever is displaying the lyrics where the playback is
+    private fun updateTime(): Boolean {
+        val position = PlaybackManager.getCurrentPosition().toLong()
+
+        if (mode != Mode.EDIT) return lrcView.updateTime(position)
+        if (isLineEditing) lineEditor.updateTime(position)
+        return false
+    }
+
+    private fun updateTicker() {
+        val hasSomethingToFollow = when (mode) {
+            Mode.VIEW, Mode.SYNC -> lrcView.hasLrc()
+            Mode.EDIT -> isLineEditing
+        }
+        val shouldTick = isStarted && !isReleased && !isLoading && isOnLyricsPage && hasSomethingToFollow && State.isPlaying
+        if (shouldTick == isTicking) return
+
+        stopTicker()
+        if (shouldTick) {
+            isTicking = true
+            Moirai.MAIN.post(ticker)
+        }
+    }
+
+    // endregion
+
+    private val pageChangeCallback = object : ViewPager2.OnPageChangeCallback() {
+        override fun onPageSelected(position: Int) {
+            if (position == ExplorerLyricsAdapter.LYRICS_PAGE) syncPosition()
+            updateTicker()
+            updateControls()
+        }
+    }
+
+    // the keyboard takes up half the screen, and the player controls take up half of what's left...so they step aside while it's up
+    private val layoutListener = ViewTreeObserver.OnGlobalLayoutListener {
+        val root = mainBinding.root
+        val visibleFrame = Rect()
+        root.getWindowVisibleDisplayFrame(visibleFrame)
+
+        val isVisible = root.rootView.height - visibleFrame.bottom > KEYBOARD_MIN_HEIGHT_DP * root.resources.displayMetrics.density
+        if (isVisible == isKeyboardVisible) return@OnGlobalLayoutListener
+
+        isKeyboardVisible = isVisible
+        controls.setCompact(isVisible)
+        pager.updatePadding(bottom = if (isVisible) 0 else pagerBottomPadding)
+        updateModeViews() // the banner steps aside as well
+    }
+
+    fun initialize() {
+        EventBus.subscribe(this)
+
+        lrcView.setLyricsSettings(LyricsSettings(context.applicationContext))
+        lrcView.positionProvider = { PlaybackManager.getCurrentPosition().toLong() }
+        lrcView.onSeekRequested = { time -> EventBus.send(SystemEvent(EventSource.LYRICS, EventType.SEEK_UPDATE, time.toString())) }
+        lrcView.onSyncChanged = {
+            updateSyncToolbar()
+            updateControls()
+        }
+
+        lineEditor.positionProvider = { PlaybackManager.getCurrentPosition().toLong() }
+        lineEditor.onChanged = { updateControls() }
+        lineEditor.onPlayRequested = { time -> playFrom(time) }
+
+        // sync tools
+        page.shiftBack.setOnClickListener { shiftAll(-SHIFT_STEP) }
+        page.shiftBack.setOnLongClickListener { shiftAll(-SHIFT_STEP_LONG); true }
+        page.shiftForward.setOnClickListener { shiftAll(SHIFT_STEP) }
+        page.shiftForward.setOnLongClickListener { shiftAll(SHIFT_STEP_LONG); true }
+        page.rippleToggle.setOnClickListener {
+            lrcView.rippleEnabled = !lrcView.rippleEnabled
+            Toast.makeText(context, if (lrcView.rippleEnabled) R.string.lyrics_ripple_on else R.string.lyrics_ripple_off, Toast.LENGTH_SHORT).show()
+            updateModeViews()
+        }
+        page.wordsToggle.setOnClickListener {
+            lrcView.wordSyncEnabled = !lrcView.wordSyncEnabled
+            updateModeViews()
+        }
+
+        // edit tools
+        page.editorToggle.setOnClickListener { toggleEditor() }
+        page.searchLyrics.setOnClickListener { searchLyrics() }
+        page.searchLyricsEmpty.setOnClickListener { searchLyrics() }
+
+        editor.addTextChangedListener(object : OnTextChangeListener {
+            override fun afterTextChanged(s: android.text.Editable?) {
+                if (mode == Mode.EDIT) updateControls()
             }
         })
 
-        android.util.Log.d("LyricsManager", "ViewPager setup completed")
+        controls.onLyricsModeClick = { onModeClick() }
+        controls.onLyricsCancelClick = { confirmDiscard { setMode(Mode.VIEW) } }
+        controls.onLyricsSaveClick = { save() }
+        controls.trackChangeGuard = { proceed ->
+            if (hasUnsavedChanges) confirmDiscard { setMode(Mode.VIEW); proceed() } else proceed()
+        }
+
+        pager.registerOnPageChangeCallback(pageChangeCallback)
+        mainBinding.root.viewTreeObserver.addOnGlobalLayoutListener(layoutListener)
+
+        State.isEditingLyrics = false
+        updateModeViews()
+        updateControls()
+
+        if (State.Track.path.isNotEmpty()) loadLyrics(State.Track.path)
+    }
+
+    fun release() {
+        isReleased = true
+        EventBus.unsubscribe(this)
+
+        stopTicker()
+
+        pager.unregisterOnPageChangeCallback(pageChangeCallback)
+        mainBinding.root.viewTreeObserver.removeOnGlobalLayoutListener(layoutListener)
+        discardDialog?.dismiss()
+        searchDialog.release()
+
+        controls.onLyricsModeClick = null
+        controls.onLyricsCancelClick = null
+        controls.onLyricsSaveClick = null
+        controls.trackChangeGuard = null
+
+        State.isEditingLyrics = false
+    }
+
+    // the fragment's onStart/onStop...nothing is animated while the app is in the background
+    fun onStart() {
+        isStarted = true
+        syncPosition()
+        updateTicker()
+    }
+    fun onStop() {
+        isStarted = false
+        updateTicker()
+    }
+
+    /**
+     * Handles the back button
+     * @return whether it did anything about it
+     */
+    fun handleBack(): Boolean {
+        return when {
+            mode != Mode.VIEW -> {
+                confirmDiscard { setMode(Mode.VIEW) }
+                true
+            }
+            isOnLyricsPage -> {
+                pager.setCurrentItem(ExplorerLyricsAdapter.EXPLORER_PAGE, true)
+                true
+            }
+            else -> false
+        }
     }
 
     override fun receive(data: EventBus.EventData) {
-        if (data is SystemEvent) {
-            when (data.type) {
-                EventType.METADATA_UPDATE -> {
-                    android.util.Log.d("LyricsManager", "METADATA_UPDATE: isPlaying=${State.isPlaying}, trackPath=${State.Track.path}, title=${State.Track.title}")
-                    if (State.isPlaying) {
-                        isTrackPlaying = true
-                        // Exit any special modes when track changes
-                        if (isSyncMode) {
-                            exitSyncMode()
-                        }
-                        if (isEditMode) {
-                            exitEditMode()
-                        }
-                        loadLyrics()
-                    }
-                }
-                EventType.PLAY_ITEM -> {
-                    android.util.Log.d("LyricsManager", "PLAY_ITEM event received")
-                    isTrackPlaying = true
-                    // Exit any special modes when track changes
-                    if (isSyncMode) {
-                        exitSyncMode()
-                    }
-                    if (isEditMode) {
-                        exitEditMode()
-                    }
-                    loadLyrics()
-                }
-                EventType.PLAY -> {
-                    android.util.Log.d("LyricsManager", "PLAY event received")
-                    isTrackPlaying = true
-                    if (isLyricsPageVisible()) {
-                        startLyricsUpdate()
-                    }
-                }
-                EventType.PAUSE -> {
-                    isTrackPlaying = State.isPlaying
-                    stopLyricsUpdate()
-                }
-                else -> {}
+        if (data !is SystemEvent || data.source == EventSource.LYRICS) return
+
+        when (data.type) {
+            // the user picked something to play, so they get to see its lyrics (as opposed to tracks that just follow one another)
+            EventType.PLAY_ITEM -> if (data.source == EventSource.EXPLORER) requestLyricsPage(data.extras)
+            EventType.PLAY_SELECTED -> requestLyricsPage(State.playlist.getTrackByIndex(0))
+
+            EventType.TRACK_CHANGE, EventType.METADATA_UPDATE -> {
+                onTrackChange()
+                lrcView.setTrackDuration(State.Track.duration)
+            }
+
+            EventType.PLAY, EventType.PAUSE -> {
+                updateTicker()
+                if (mode == Mode.SYNC) updateModeViews() // the hint depends on it
+            }
+            EventType.SEEK_UPDATE -> if (!isTicking) syncPosition()
+
+            EventType.LYRICS_SETTINGS -> lrcView.setLyricsSettings(LyricsSettings(context.applicationContext))
+
+            // going somewhere in the explorer brings the explorer up (unless it's just the explorer following the playback)
+            EventType.DIR_CHANGE -> if (data.source != EventSource.SERVICE) showExplorerPage()
+            EventType.SEARCH_MODE -> showExplorerPage()
+        }
+    }
+
+    private fun showExplorerPage() {
+        if (mode == Mode.VIEW && isOnLyricsPage) pager.setCurrentItem(ExplorerLyricsAdapter.EXPLORER_PAGE, true)
+    }
+
+    private fun requestLyricsPage(path: String?) {
+        if (path == null || mode != Mode.VIEW) return
+
+        // already have them (the same track was started again)
+        if (path == trackPath && !isLoading) {
+            if (lyrics != null) pager.setCurrentItem(ExplorerLyricsAdapter.LYRICS_PAGE, true)
+            return
+        }
+        autoSwitchPath = path
+    }
+
+    // region loading
+
+    private fun onTrackChange() {
+        val path = State.Track.path
+        if (path == trackPath) return
+
+        // whatever was being done belongs to the previous track
+        if (mode != Mode.VIEW) {
+            if (hasUnsavedChanges) Toast.makeText(context, R.string.lyrics_changes_dropped, Toast.LENGTH_LONG).show()
+            discardDialog?.dismiss()
+            searchDialog.dismiss()
+            setMode(Mode.VIEW, show = false)
+        }
+
+        loadLyrics(path)
+    }
+
+    // the lyrics file is read, and parsed on the background thread
+    private fun loadLyrics(path: String) {
+        val token = ++loadToken
+        trackPath = path
+        isLoading = true
+        updateTicker()
+
+        Moirai.BG.post {
+            val text = LrcUtils.readText(LyricUtil.getLyricsFile(path))
+            val parsed = text?.let { LrcUtils.parse(it) }
+
+            Moirai.MAIN.post main@{
+                if (token != loadToken || isReleased) return@main // another track came along
+
+                isLoading = false
+                lyricsText = text ?: ""
+                lyrics = parsed
+
+                if (mode == Mode.VIEW) showLyrics()
+
+                if (autoSwitchPath == path && parsed != null && mode == Mode.VIEW) pager.setCurrentItem(ExplorerLyricsAdapter.LYRICS_PAGE, true)
+                autoSwitchPath = null
             }
         }
     }
 
-    private fun loadLyrics() {
-        val trackPath = State.Track.path
-        val title = State.Track.title
-        val artist = State.Track.artist
-
-        android.util.Log.d("LyricsManager", "loadLyrics: trackPath=$trackPath, title=$title, artist=$artist")
-
-        if (trackPath.isEmpty() || title.isEmpty()) {
-            lyricsType = LyricsType.NONE
-            android.util.Log.d("LyricsManager", "No track info available, setting lyricsType to NONE")
-            return
-        }
-
-        // Try to load synchronized lyrics from files first
-        if (loadSyncedLyrics(trackPath, title, artist)) {
-            lyricsType = LyricsType.SYNCED_LYRICS
-            android.util.Log.d("LyricsManager", "Synced lyrics loaded successfully")
-        } else if (loadTextLyrics(trackPath, title, artist)) {
-            lyricsType = LyricsType.TEXT_LYRICS
-            android.util.Log.d("LyricsManager", "Text lyrics loaded successfully")
-        } else {
-            lyricsType = LyricsType.NONE
-            android.util.Log.d("LyricsManager", "No lyrics found")
-        }
-
-        updateLyricsAvailability()
-    }
-
-    private fun loadSyncedLyrics(trackPath: String, title: String, artist: String): Boolean {
-        // Try to load from file
-        val lrcFile = LyricUtil.getSyncedLyricsFile(trackPath, title, artist)
-        if (lrcFile != null) {
-            lrcView?.loadLrc(lrcFile)
-            return true
-        }
-
-        return false
-    }
-
-    private fun loadTextLyrics(trackPath: String, title: String, artist: String): Boolean {
-        // Try to load any lyrics file (including TXT files)
-        val lyricsFile = LyricUtil.getLyricsFile(trackPath, title, artist)
-        if (lyricsFile != null && LyricUtil.isTextLyricsFile(lyricsFile)) {
-            lrcView?.loadLrc(lyricsFile)
-            return true
-        }
-
-        return false
-    }
-
-    private fun updateLyricsAvailability() {
-        android.util.Log.d("LyricsManager", "updateLyricsAvailability: lyricsType=$lyricsType")
-        adapter?.setHasLyrics(lyricsType != LyricsType.NONE)
-    }
-
-    fun setMode(mode: String) {
-        adapter?.setMode(mode)
-    }
-
-    // Method called by adapter to load lyrics into the LrcView
-    fun loadLyricsIntoView(lrcView: LrcView) {
-        lrcView.setLyricsManager(this)
-        this.lrcView = lrcView
-        // Apply settings to the LrcView
-        lyricsSettings?.let { settings ->
-            lrcView.setLyricsSettings(settings)
-        }
-
-        // Set track duration for text scrolling
+    // displays what's loaded
+    private fun showLyrics() {
+        val parsed = lyrics
         lrcView.setTrackDuration(State.Track.duration)
 
-        // Set sync mode change listener
-        lrcView.setSyncModeChangeListener(object : LrcView.OnSyncModeChangeListener {
-            override fun onSyncModeChange(inSyncMode: Boolean, hasUnsavedChanges: Boolean) {
-                changeModeButtonListener?.onChangeModeStateChanged(inSyncMode, hasUnsavedChanges)
-            }
-        })
+        if (parsed != null) lrcView.setLyrics(parsed.entries, parsed.isText, PlaybackManager.getCurrentPosition().toLong())
+        else lrcView.clear()
 
-        when (lyricsType) {
-            LyricsType.SYNCED_LYRICS -> {
-                val trackPath = State.Track.path
-                val title = State.Track.title
-                val artist = State.Track.artist
-                loadSyncedLyrics(trackPath, title, artist)
-            }
-            LyricsType.TEXT_LYRICS -> {
-                val trackPath = State.Track.path
-                val title = State.Track.title
-                val artist = State.Track.artist
-                loadTextLyrics(trackPath, title, artist)
-            }
-            else -> {}
-        }
+        updateModeViews()
+        updateTicker()
     }
 
-    private fun startLyricsUpdate() {
-        android.util.Log.d("LyricsManager", "startLyricsUpdate called, lyricsType=$lyricsType")
-        when (lyricsType) {
-            LyricsType.SYNCED_LYRICS, LyricsType.TEXT_LYRICS -> {
-                android.util.Log.d("LyricsManager", "Starting synced lyrics position update loop")
-                // Update lyrics with current playback position
-                updateLyricsPosition()
-            }
-            else -> {
-                android.util.Log.d("LyricsManager", "Not starting lyrics update: no lyrics available")
-            }
-        }
+    // puts the lyrics where the playback is (when the ticker isn't doing so)
+    private fun syncPosition() {
+        if (isLoading) return
+        if (mode == Mode.EDIT || lrcView.hasLrc()) updateTime()
     }
 
-    fun startLyricsUpdateIfNeeded() {
-        android.util.Log.d("LyricsManager", "startLyricsUpdateIfNeeded called")
-        if (isTrackPlaying && lyricsType != LyricsType.NONE && isLyricsPageVisible()) {
-            android.util.Log.d("LyricsManager", "Starting lyrics update loop")
-            startLyricsUpdate()
-        }
+    // plays the track from the given position (which is how a line's time is checked in the editors)
+    private fun playFrom(time: Long) {
+        EventBus.send(SystemEvent(EventSource.LYRICS, EventType.SEEK_UPDATE, time.toString()))
+        if (!State.isPlaying) EventBus.send(SystemEvent(EventSource.LYRICS, EventType.PLAY))
     }
 
-    private fun stopLyricsUpdate() {
-        // Stop any ongoing lyrics updates
-    }
+    // endregion
 
-    private fun updateLyricsPosition() {
-        if (lyricsType != LyricsType.NONE && State.isPlaying) {
-            val currentPosition = PlaybackManager.getCurrentPosition().toLong()
-            lrcView?.updateTime(currentPosition)
+    // region modes
 
-            // Schedule next update (continue even in sync mode for timestamp assignment)
-            lrcView?.postDelayed({ updateLyricsPosition() }, 100)
-        } else {
-            android.util.Log.d("LyricsManager", "Stopping lyrics update: lyricsType=$lyricsType, isPlaying=${State.isPlaying}")
-        }
-    }
+    private fun onModeClick() {
+        if (isLoading || isSaving) return
 
-    fun toggleLyrics() {
-        android.util.Log.d("LyricsManager", "toggleLyrics called")
-        val currentPage = viewPager?.currentItem ?: ExplorerLyricsAdapter.EXPLORER_PAGE
-        val targetPage = if (currentPage == ExplorerLyricsAdapter.EXPLORER_PAGE) {
-            ExplorerLyricsAdapter.LYRICS_PAGE
-        } else {
-            ExplorerLyricsAdapter.EXPLORER_PAGE
-        }
-        viewPager?.setCurrentItem(targetPage, true)
-    }
+        when (mode) {
+            // nothing to sync if there are no lyrics...so it's straight to the editor
+            Mode.VIEW -> setMode(if (lyrics != null) Mode.SYNC else Mode.EDIT)
 
-    /**
-     * Get the lyrics settings for configuration
-     */
-    fun getLyricsSettings(): LyricsSettings? = lyricsSettings
-
-    /**
-     * Check if the lyrics page is selected
-     */
-    fun isLyricsPageVisible(): Boolean {
-        return viewPager?.currentItem == ExplorerLyricsAdapter.LYRICS_PAGE
-    }
-
-    /**
-     * Toggle between View, Sync, and Edit modes
-     */
-    fun toggleSyncMode() {
-        android.util.Log.d("LyricsManager", "toggleSyncMode called, current mode: sync=$isSyncMode, edit=$isEditMode")
-
-        when (getCurrentMode()) {
-            Mode.VIEW -> {
-                // From View mode, decide whether to go to Sync or Edit
-                if (lyricsType == LyricsType.SYNCED_LYRICS) {
-                    enterSyncMode()
-                } else if (lyricsType == LyricsType.TEXT_LYRICS) {
-                    enterSyncMode() // TXT files can be synced
-                } else {
-                    enterEditMode() // No lyrics, go to Edit mode
-                }
-            }
+            // the new timestamps go along to the editor (so there's nothing to discard)
             Mode.SYNC -> {
-                // From Sync mode, go to Edit mode
-                exitSyncMode()
-                enterEditMode()
+                val syncedText = if (lrcView.hasUnsavedChanges()) buildSyncedText() else null
+                setMode(Mode.EDIT, editorText = syncedText)
+            }
+
+            Mode.EDIT -> confirmDiscard { setMode(Mode.VIEW) }
+        }
+    }
+
+    /**
+     * @param editorText what the editor starts out with, if it's something other than the content of the lyrics file
+     * @param show false to leave the lyrics view as is (because it's about to be given something else to display)
+     */
+    private fun setMode(newMode: Mode, editorText: String? = null, show: Boolean = true) {
+        val previousMode = mode
+        mode = newMode
+        State.isEditingLyrics = newMode != Mode.VIEW // the player stays on this track while its lyrics are being worked on
+        pager.isUserInputEnabled = newMode == Mode.VIEW // swiping gets in the way of scrolling, selecting text, etc.
+
+        if (newMode != Mode.EDIT) {
+            hideKeyboard()
+            if (previousMode == Mode.EDIT) lineEditor.clear() // that's a lot of views to keep around for nothing
+        }
+
+        when (newMode) {
+            Mode.VIEW -> if (show) showLyrics()
+            Mode.SYNC -> lyrics?.let {
+                lrcView.rippleEnabled = true
+                lrcView.wordSyncEnabled = false
+                isSyncingTimedLyrics = !it.isText
+                lrcView.enterSyncMode(it.toSyncLines(), isSyncingTimedLyrics)
             }
             Mode.EDIT -> {
-                // From Edit mode, go back to View mode
-                exitEditMode()
+                isLineEditing = true // the default, every time
+                isEditingSyncedText = editorText != null
+                showEditor(editorText ?: lyricsText)
             }
         }
+
+        updateModeViews()
+        updateSyncToolbar()
+        updateControls()
+        updateTicker()
     }
 
-    private fun getCurrentMode(): Mode {
-        return when {
-            isEditMode -> Mode.EDIT
-            isSyncMode -> Mode.SYNC
-            else -> Mode.VIEW
+    private var isEditingSyncedText = false // the editor was given what sync mode came up with
+    private var isSyncingTimedLyrics = false // sync mode was given lyrics that had times already (so it's about fixing them)
+
+    // gives the editor that's in use the lyrics to edit
+    private fun showEditor(text: String) {
+        if (isLineEditing) {
+            lineEditorText = text
+            lineEditor.load(text)
+
+        } else {
+            editor.setText(text)
+            editor.setSelection(0)
+            page.editModeScrollView.scrollTo(0, 0)
         }
     }
 
-    /**
-     * Enter sync mode
-     */
-    private fun enterSyncMode() {
-        if (lyricsType == LyricsType.NONE) {
-            android.util.Log.d("LyricsManager", "Cannot enter sync mode: no lyrics available")
-            return
-        }
+    // switches between the line editor, and the text editor. What was edited goes along.
+    private fun toggleEditor() {
+        if (mode != Mode.EDIT) return
 
-        android.util.Log.d("LyricsManager", "Entering sync mode")
-        isSyncMode = true
-        lrcView?.enterSyncMode()
-        changeModeButtonListener?.onChangeModeToggled(true)
-        setMode("SYN")
+        val text = editedText
+        hideKeyboard()
+
+        isLineEditing = !isLineEditing
+        showEditor(text)
+        if (!isLineEditing) lineEditor.clear()
+
+        updateModeViews()
+        updateControls()
+        updateTicker()
     }
 
-    /**
-     * Exit sync mode
-     */
-    fun exitSyncMode() {
-        android.util.Log.d("LyricsManager", "Exiting sync mode")
-        isSyncMode = false
-        lrcView?.exitSyncMode()
-        changeModeButtonListener?.onChangeModeToggled(false)
-    }
+    // what's visible in each mode
+    private fun updateModeViews() {
+        val hasLyrics = lrcView.hasLrc()
 
-    /**
-     * Enter edit mode
-     */
-    private fun enterEditMode() {
-        android.util.Log.d("LyricsManager", "Entering edit mode")
-        isEditMode = true
+        lrcView.visibility = if (mode != Mode.EDIT && hasLyrics) View.VISIBLE else View.INVISIBLE
+        page.noLyricsFound.visibility = if (mode == Mode.VIEW && !hasLyrics) View.VISIBLE else View.GONE
+        page.editModeScrollView.visibility = if (mode == Mode.EDIT && !isLineEditing) View.VISIBLE else View.GONE
+        page.lineEditorScrollView.visibility = if (mode == Mode.EDIT && isLineEditing) View.VISIBLE else View.GONE
 
-        // Load current lyrics text for editing
-        loadCurrentLyricsText()
+        // (while the keyboard is up, there's only room for what's being typed)
+        page.modeBanner.visibility = if (mode != Mode.VIEW && !isKeyboardVisible) View.VISIBLE else View.GONE
+        page.syncToolbar.visibility = if (mode == Mode.SYNC) View.VISIBLE else View.GONE
+        page.editToolbar.visibility = if (mode == Mode.EDIT && !isKeyboardVisible) View.VISIBLE else View.GONE
 
-        // Disable ViewPager2 swiping to prevent interference with EditText
-        viewPager?.isUserInputEnabled = false
-
-        // Update UI
-        updateLyricsPageUI()
-        changeModeButtonListener?.onChangeModeToggled(true)
-    }
-
-    /**
-     * Exit edit mode
-     */
-    private fun exitEditMode() {
-        android.util.Log.d("LyricsManager", "Exiting edit mode")
-        isEditMode = false
-        editTextEditor = null
-
-        // Re-enable ViewPager2 swiping
-        viewPager?.isUserInputEnabled = true
-
-        // Update UI
-        updateLyricsPageUI()
-        changeModeButtonListener?.onChangeModeToggled(false)
-    }
-
-    /**
-     * Cancel sync mode changes and exit sync mode, or cancel edit mode
-     */
-    fun cancelSyncChanges() {
-        android.util.Log.d("LyricsManager", "Cancelling changes and exiting mode")
-        when (getCurrentMode()) {
+        when (mode) {
             Mode.SYNC -> {
-                lrcView?.cancelSyncChanges()
-                exitSyncMode()
+                page.modeIcon.setImageResource(R.drawable.ic_sync)
+                page.modeTitle.setText(R.string.lyrics_mode_sync)
+                page.modeHint.setText(when {
+                    lrcView.wordSyncEnabled -> R.string.lyrics_sync_hint_words
+                    !State.isPlaying -> R.string.lyrics_sync_hint_paused
+                    lrcView.rippleEnabled && isSyncingTimedLyrics -> R.string.lyrics_sync_hint_ripple
+                    else -> R.string.lyrics_sync_hint
+                })
+
+                page.rippleToggle.isSelected = lrcView.rippleEnabled
+                page.rippleToggle.visibility = if (lrcView.wordSyncEnabled) View.INVISIBLE else View.VISIBLE // words don't ripple
+                page.wordsToggle.isSelected = lrcView.wordSyncEnabled
             }
             Mode.EDIT -> {
-                exitEditMode()
+                page.modeIcon.setImageResource(R.drawable.ic_edit)
+                page.modeTitle.setText(R.string.lyrics_mode_edit)
+                page.modeHint.setText(when {
+                    isEditingSyncedText -> R.string.lyrics_edit_hint_unsaved_sync
+                    isLineEditing -> R.string.lyrics_edit_hint_lines
+                    else -> R.string.lyrics_edit_hint
+                })
+
+                page.editorToggle.setText(if (isLineEditing) R.string.lyrics_editor_text else R.string.lyrics_editor_lines) // where the button takes you
             }
-            else -> {
-                // Should not happen, but handle gracefully
-                android.util.Log.w("LyricsManager", "cancelSyncChanges called in View mode")
-            }
+            Mode.VIEW -> {}
         }
     }
 
-    /**
-     * Save sync mode changes or edit mode changes
-     */
-    fun saveSyncChanges() {
-        android.util.Log.d("LyricsManager", "Saving changes")
+    // region sync tools
 
-        when (getCurrentMode()) {
-            Mode.SYNC -> {
-                saveSyncModeChanges()
-            }
-            Mode.EDIT -> {
-                saveEditModeChanges()
-            }
-            else -> {
-                android.util.Log.w("LyricsManager", "saveSyncChanges called in View mode")
-            }
+    private fun shiftAll(delta: Long) {
+        if (mode != Mode.SYNC) return
+
+        if (!lrcView.shiftAll(delta)) {
+            Toast.makeText(context, R.string.lyrics_shift_nothing, Toast.LENGTH_SHORT).show()
         }
     }
 
-    private fun saveSyncModeChanges() {
-        android.util.Log.d("LyricsManager", "Saving sync changes")
-        val lrcView = this.lrcView ?: return
+    private fun updateSyncToolbar() {
+        if (mode != Mode.SYNC) return
 
-        if (!lrcView.isSyncMode() || !lrcView.hasUnsavedChanges()) {
-            android.util.Log.d("LyricsManager", "No changes to save")
+        // by how much everything was moved so far
+        val shift = lrcView.totalShift
+        val sign = if (shift > 0) "+" else if (shift < 0) "−" else ""
+        val value = String.format(java.util.Locale.US, "%s%d.%d", sign, kotlin.math.abs(shift) / 1000, kotlin.math.abs(shift) % 1000 / 100)
+        page.shiftLabel.text = context.getString(R.string.lyrics_shift_value, value)
+
+        val canShift = lrcView.hasTimedLines()
+        page.shiftBack.alpha = if (canShift) 1f else DISABLED_ALPHA
+        page.shiftForward.alpha = if (canShift) 1f else DISABLED_ALPHA
+        page.shiftLabel.alpha = if (canShift) 1f else DISABLED_ALPHA
+    }
+
+    // endregion
+
+    // region search
+
+    // looks the lyrics of the track up online, and puts what the user picks in the editor (it's up to them to save it)
+    private fun searchLyrics() {
+        if (isLoading || isSaving || trackPath.isEmpty() || mode == Mode.SYNC) return
+
+        val path = trackPath
+        val duration = (State.Track.duration / 1000).toInt()
+
+        // the lyrics may know the track's name better than its file does
+        fun tag(key: String) = lyrics?.meta?.firstOrNull { it.getKey().equals(key, true) }?.getValue()?.trim()?.takeIf { it.isNotEmpty() }
+        val title = tag("ti") ?: LyricsSearch.cleanTitle(State.Track.title)
+        val artist = tag("ar") ?: State.Track.artist
+
+        searchDialog.show(title, artist, duration) { text ->
+            if (isReleased || path != trackPath || mode == Mode.SYNC) return@show
+
+            if (mode == Mode.VIEW) setMode(Mode.EDIT, editorText = text)
+            else showEditor(text)
+
+            isEditingSyncedText = false
+            updateModeViews()
+            updateControls()
+            Toast.makeText(context, R.string.lyrics_search_loaded, Toast.LENGTH_LONG).show()
+        }
+    }
+
+    // endregion
+
+    private fun updateControls() {
+        val canSave = when (mode) {
+            Mode.VIEW -> false
+            Mode.SYNC -> hasUnsavedChanges
+            Mode.EDIT -> hasUnsavedChanges && !(if (isLineEditing) lineEditor.isBlank else editor.text.isBlank())
+        }
+        controls.setLyricsState(isOnLyricsPage, mode, canSave && !isSaving)
+    }
+
+    // runs the action right away if there's nothing to lose, otherwise asks first
+    private fun confirmDiscard(action: () -> Unit) {
+        if (!hasUnsavedChanges) {
+            action()
             return
         }
 
-        val syncedEntries = lrcView.getMetaAndSyncedLrcEntries()
-        if (syncedEntries.isEmpty()) {
-            android.util.Log.d("LyricsManager", "No synced entries to save")
-            return
-        }
-
-        // Determine the save location to check permissions
-        val trackPath = State.Track.path
-        val title = State.Track.title
-        val artist = State.Track.artist
-
-        val originalFile = File(trackPath)
-        val originalDir = originalFile.parentFile
-        val trackNameWithoutExtension = originalFile.nameWithoutExtension
-        val saveFile = File(originalDir, "$trackNameWithoutExtension.lrc")
-
-        // Check permissions before saving
-        storagePermissionManager?.requestWritePermissionIfNeeded(saveFile) {
-            android.util.Log.d("LyricsManager", "We have write permission")
-            performSyncSave(syncedEntries, trackPath, title, artist, lrcView)
-        }
+        discardDialog?.dismiss()
+        discardDialog = AlertDialog.Builder(context)
+            .setTitle(R.string.lyrics_discard_title)
+            .setMessage(R.string.lyrics_discard_message)
+            .setPositiveButton(R.string.lyrics_discard) { _, _ -> action() }
+            .setNegativeButton(R.string.lyrics_keep_editing, null)
+            .setOnDismissListener { discardDialog = null }
+            .show()
     }
 
-    private fun saveEditModeChanges() {
-        android.util.Log.d("LyricsManager", "Saving edit changes")
-        val editText = editTextEditor?.text?.toString() ?: currentEditText
+    private fun hideKeyboard() {
+        inputMethodManager?.hideSoftInputFromWindow(mainBinding.root.windowToken, 0)
+        editor.clearFocus()
+        lineEditor.clearFocus()
+    }
 
-        if (editText.trim().isEmpty()) {
-            android.util.Log.d("LyricsManager", "No text to save")
-            return
+    // endregion
+
+    // region saving
+
+    private fun buildSyncedText(): String {
+        return LrcUtils.buildLrc(lyrics?.meta ?: emptyList(), lrcView.getSyncLines())
+    }
+
+    private fun save() {
+        if (isSaving || !hasUnsavedChanges) return
+
+        val path = trackPath
+        val content = when (mode) {
+            Mode.SYNC -> buildSyncedText()
+            Mode.EDIT -> editedText.trimEnd() + "\n"
+            Mode.VIEW -> return
         }
+        if (content.isBlank()) return
 
-        // Determine the save location
-        val trackPath = State.Track.path
-        val title = State.Track.title
-        val artist = State.Track.artist
+        storagePermissionManager.requestWritePermissionIfNeeded {
+            if (isReleased || path != trackPath || mode == Mode.VIEW) return@requestWritePermissionIfNeeded
 
-        val originalFile = File(trackPath)
-        val originalDir = originalFile.parentFile
-        val trackNameWithoutExtension = originalFile.nameWithoutExtension
-        val saveFile = File(originalDir, "$trackNameWithoutExtension.lrc")
+            isSaving = true
+            updateControls()
 
-        // Check permissions before saving
-        storagePermissionManager?.requestWritePermissionIfNeeded(saveFile) {
-            android.util.Log.d("LyricsManager", "We have write permission for edit mode save")
-            performEditSave(editText, trackPath, title, artist)
-        }
-    }
-
-    private fun performSyncSave(syncedEntries: List<LrcEntry>, trackPath: String, title: String, artist: String, lrcView: LrcView) {
-        val saveResult = LyricUtil.saveLyricsToFile(syncedEntries, trackPath, title, artist)
-        if (saveResult.success) {
-            lrcView.markChangesSaved()
-            // Exit sync mode completely after successful save
-            exitSyncMode()
-            // Reload lyrics in view mode to show updated timestamps
-            loadLyrics()
-            android.util.Log.d("LyricsManager", "Sync changes saved successfully")
-
-            // Show success toast with filename
-            val fileName = saveResult.fileName ?: "lyrics file"
-            Toast.makeText(binding.root.context, "Lyrics saved as $fileName", Toast.LENGTH_SHORT).show()
-        } else {
-            android.util.Log.e("LyricsManager", "Failed to save sync changes")
-
-            // Show error toast
-            Toast.makeText(binding.root.context, "Failed to save lyrics. Check storage permissions.", Toast.LENGTH_LONG).show()
-        }
-    }
-
-    private fun performEditSave(text: String, trackPath: String, title: String, artist: String) {
-        val saveResult = LyricUtil.saveTextToFile(text, trackPath, title, artist)
-        if (saveResult.success) {
-            // Exit edit mode completely after successful save
-            exitEditMode()
-            // Reload lyrics in view mode to show the new lyrics
-            loadLyrics()
-            android.util.Log.d("LyricsManager", "Edit changes saved successfully")
-
-            // Show success toast with filename
-            val fileName = saveResult.fileName ?: "lyrics file"
-            Toast.makeText(binding.root.context, "Lyrics saved as $fileName", Toast.LENGTH_SHORT).show()
-        } else {
-            android.util.Log.e("LyricsManager", "Failed to save edit changes")
-
-            // Show error toast
-            Toast.makeText(binding.root.context, "Failed to save lyrics. Check storage permissions.", Toast.LENGTH_LONG).show()
-        }
-    }
-
-    /**
-     * Check if currently in sync mode
-     */
-    fun isSyncMode(): Boolean = isSyncMode
-
-    /**
-     * Check if currently in edit mode
-     */
-    fun isEditMode(): Boolean = isEditMode
-
-    /**
-     * Check if lyrics are available
-     */
-    fun hasLyrics(): Boolean = lyricsType != LyricsType.NONE
-
-    /**
-     * Load lyrics into edit text editor
-     */
-    fun loadLyricsIntoEditor(editText: EditText) {
-        editTextEditor = editText
-        editText.setText(currentEditText)
-    }
-
-    /**
-     * Update the lyrics page UI
-     */
-    private fun updateLyricsPageUI() {
-        adapter?.notifyItemChanged(ExplorerLyricsAdapter.LYRICS_PAGE)
-    }
-
-    /**
-     * Load current lyrics text for editing
-     */
-    private fun loadCurrentLyricsText() {
-        currentEditText = when (lyricsType) {
-            LyricsType.SYNCED_LYRICS, LyricsType.TEXT_LYRICS -> {
-                // Extract text from existing lyrics
-                val trackPath = State.Track.path
-                val title = State.Track.title
-                val artist = State.Track.artist
-
-                val lyricsFile = LyricUtil.getLyricsFile(trackPath, title, artist)
-                if (lyricsFile != null) {
-                    if (lyricsFile.length() < 102400) {
-                        lyricsFile.readText() ?: "Unable to read lyrics file"
-                    } else {
-                        "Lyrics file is too big (>100KB)"
-                    }
-                } else {
-                    ""
-                }
+            Moirai.BG.post {
+                val result = LyricUtil.saveLyrics(content, path)
+                Moirai.MAIN.post { onSaved(path, content, result) }
             }
-            LyricsType.NONE -> ""
         }
     }
 
-    /**
-     * Set sync mode button listener
-     */
-    fun setChangeModeButtonListener(listener: OnChangeModeButtonListener?) {
-        changeModeButtonListener = listener
+    private fun onSaved(path: String, content: String, result: LyricUtil.SaveResult) {
+        isSaving = false
+        if (isReleased) return
+
+        if (!result.success) {
+            Toast.makeText(context, R.string.lyrics_save_failed, Toast.LENGTH_LONG).show()
+            updateControls()
+            return
+        }
+
+        Toast.makeText(context, context.getString(R.string.lyrics_saved, result.fileName ?: File(path).name), Toast.LENGTH_SHORT).show()
+
+        // what was saved is what's displayed from now on (unless the track changed in the meantime)
+        if (path != trackPath) {
+            updateControls()
+            return
+        }
+
+        lyricsText = content
+        lyrics = LrcUtils.parse(content)
+        setMode(Mode.VIEW)
     }
 
-    /**
-     * Interface for sync mode button callbacks
-     */
-    interface OnChangeModeButtonListener {
-        fun onChangeModeToggled(inSyncMode: Boolean)
-        fun onChangeModeStateChanged(inSyncMode: Boolean, hasUnsavedChanges: Boolean)
+    // endregion
+
+    companion object {
+        private const val TICK_PERIOD = 100L
+        private const val KEYBOARD_MIN_HEIGHT_DP = 120
+
+        private const val SHIFT_STEP = 100L // how much a tap on the shift buttons moves the lines by
+        private const val SHIFT_STEP_LONG = 1000L // ...and a long press
+        private const val DISABLED_ALPHA = 0.3f
     }
 }

@@ -1,203 +1,187 @@
 package mohsen.muhammad.minimalist.app.lyrics
 
-import android.text.TextUtils
-import android.text.format.DateUtils
-import java.io.BufferedReader
 import java.io.File
-import java.io.FileInputStream
-import java.io.IOException
-import java.io.InputStreamReader
-import java.nio.charset.StandardCharsets
-import java.util.regex.Pattern
+import java.nio.ByteBuffer
+import java.nio.charset.CharacterCodingException
+import java.nio.charset.Charset
+import java.nio.charset.CodingErrorAction
+import java.util.Locale
 
 /**
- * Lyrics parsing utilities
+ * Lyrics parsing/formatting utilities
  * Adapted from RetroMusicPlayer
+ *
+ * Nothing in here depends on Android, so it's all unit tested (see LrcUtilsTest)
  */
 object LrcUtils {
-    private val PATTERN_METADATA = Pattern.compile("\\[[a-zA-Z]+:.*\\]")
-    private val PATTERN_LINE = Pattern.compile("((\\[\\d\\d:\\d\\d\\.\\d{2,3}\\])+)(.*)")
-    private val PATTERN_TIME = Pattern.compile("\\[(\\d\\d):(\\d\\d)\\.(\\d{2,3})\\]")
-    private val PATTERN_PARTY = Pattern.compile("^(?:\\[\\d\\d:\\d\\d\\.\\d{2,3}\\])+(v[1-9]|[cfmg]|\\w{1,2}):(.+)$")
-    private val PATTERN_WORD_BEFORE = Pattern.compile("<(\\d\\d:\\d\\d\\.\\d{2,3})>\\s*([^<\\s]+)")
-    private val PATTERN_WORD_PAIRED = Pattern.compile("<(\\d\\d:\\d\\d\\.\\d{2,3})>([^<]+)<(\\d\\d:\\d\\d\\.\\d{2,3})>")
+
+    private const val TIME = """(\d{1,3}):(\d\d)(?:[.:](\d{1,3}))?"""
+
+    private val PATTERN_METADATA = Regex("""\[[a-zA-Z]+:.*]""")
+    private val PATTERN_LINE = Regex("""^((?:\[$TIME])+)(.*)$""")
+    private val PATTERN_TIME = Regex("""\[$TIME]""")
+    private val PATTERN_PARTY = Regex("""^(v[1-9]|[cfmg]|\w{1,2}):(.+)$""")
+    private val PATTERN_WORD_BEFORE = Regex("""<($TIME)>\s*([^<\s]+)""")
+    private val PATTERN_WORD_PAIRED = Regex("""<($TIME)>([^<]+)<($TIME)>""")
+    private val PATTERN_INLINE_TIME = Regex("""<$TIME>""")
+    private val PATTERN_INLINE_TAG = Regex("<[^>]+>")
+    private val PATTERN_INLINE_MILLIS = Regex("""<\d{1,3}:\d\d[.:]\d{3}>""")
+
+    private const val SECOND = 1000L
+    private const val MINUTE = 60 * SECOND
+
+    private const val MAX_FILE_SIZE = 1024 * 1024L // lyrics files are a few KBs...anything this big is something else
+
+    const val TOOL_NAME = "rLrcPlay"
+
+    /**
+     * The result of parsing a lyrics file
+     * @param entries what's displayed (lines, and the generated wait indicators), sorted by time
+     * @param meta the metadata tags of the file ([ar:], [ti:], etc.) in the order that they were found
+     * @param isText whether these are plain (not timestamped) lyrics
+     */
+    class ParsedLyrics(val entries: List<LrcEntry>, val meta: List<LrcEntryMeta>, val isText: Boolean) {
+
+        /** The lines as they should be listed for syncing: no wait indicators, and plain text lines become (unsynced) lines */
+        fun toSyncLines(): List<LrcEntryLine> = entries.mapNotNull {
+            when (it) {
+                is LrcEntryLine -> it
+                is LrcEntryTxt -> LrcEntryLine(0L, it.getText(), " " + it.getText())
+                else -> null
+            }
+        }
+    }
 
     /**
      * Parse lyrics from file
      */
-    fun parseLrc(lrcFile: File?): List<LrcEntry>? {
-        if (lrcFile == null || !lrcFile.exists()) {
-            return null
+    fun parseLrc(lrcFile: File?): ParsedLyrics? {
+        val content = readText(lrcFile) ?: return null
+        return parse(content)
+    }
+
+    /**
+     * Reads a lyrics file. Most are UTF-8, but there's the occasional file in some legacy encoding.
+     */
+    fun readText(file: File?): String? {
+        if (file == null || !file.isFile || file.length() > MAX_FILE_SIZE) return null
+
+        return try {
+            decode(file.readBytes())
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    fun decode(bytes: ByteArray): String {
+        val text = try {
+            Charsets.UTF_8.newDecoder()
+                .onMalformedInput(CodingErrorAction.REPORT)
+                .onUnmappableCharacter(CodingErrorAction.REPORT)
+                .decode(ByteBuffer.wrap(bytes))
+                .toString()
+
+        } catch (e: CharacterCodingException) {
+            // not UTF-8...a text that's mostly made up of "high" bytes is probably cyrillic, otherwise it's western with the odd accent/quote
+            val highBytes = bytes.count { it < 0 }
+            val charset = if (highBytes > bytes.size / 4) "windows-1251" else "windows-1252"
+            String(bytes, Charset.forName(charset))
         }
 
-        // Check if this is a text-based lyrics file
-        if (LyricUtil.isTextLyricsFile(lrcFile)) {
-            return parseTextLyrics(lrcFile)
+        return text.removePrefix("\uFEFF") // BOM
+    }
+
+    /**
+     * Parse the content of a lyrics file (returns null if there's nothing in there)
+     */
+    fun parse(content: String): ParsedLyrics? {
+        val lines = content.lines()
+
+        return if (lines.any { hasTimestamp(it) }) parseSyncedLyrics(lines)
+        else parseTextLyrics(lines)
+    }
+
+    /**
+     * Whether the content has timestamped lines
+     */
+    fun hasTimestamps(content: String): Boolean = content.lineSequence().any { hasTimestamp(it) }
+
+    private fun hasTimestamp(line: String): Boolean = PATTERN_LINE.containsMatchIn(line.trim())
+
+    private fun parseSyncedLyrics(lines: List<String>): ParsedLyrics? {
+        val meta = mutableListOf<LrcEntryMeta>()
+        val entries = mutableListOf<LrcEntryLine>()
+
+        for (line in lines) {
+            val trimmedLine = line.trim()
+            if (trimmedLine.isEmpty()) continue
+
+            val metaEntry = parseMetadata(trimmedLine)
+            if (metaEntry != null) meta.add(metaEntry)
+            else entries.addAll(parseLine(trimmedLine))
         }
 
-        val lrcEntryList = mutableListOf<LrcEntry>()
-        try {
-            val br = BufferedReader(
-                InputStreamReader(FileInputStream(lrcFile), StandardCharsets.UTF_8)
-            )
-            var line: String?
-            while (br.readLine().also { line = it } != null) {
-                val list = parseLine(line!!)
-                if (!list.isNullOrEmpty()) {
-                    lrcEntryList.addAll(list)
-                }
-            }
-            br.close()
-        } catch (e: IOException) {
-            e.printStackTrace()
-        }
+        if (entries.isEmpty()) return null
 
-        lrcEntryList.sort()
-        return addWaitEntries(lrcEntryList)
+        entries.sortBy { it.getTime() } // stable, so lines that share a timestamp stay in the order they were written
+        return ParsedLyrics(addWaitEntries(entries), meta, false)
     }
 
     /**
      * Parse text-based lyrics (TXT files or non-timestamped LRC files)
      */
-    private fun parseTextLyrics(file: File): List<LrcEntry>? {
-        try {
-            val txtEntryList = mutableListOf<LrcEntry>()
-            val br = BufferedReader(
-                InputStreamReader(FileInputStream(file), StandardCharsets.UTF_8)
-            )
-            var line: String?
-            var lineIndex = 0
+    private fun parseTextLyrics(lines: List<String>): ParsedLyrics? {
+        val meta = mutableListOf<LrcEntryMeta>()
+        val entries = mutableListOf<LrcEntry>()
 
-            while (br.readLine().also { line = it } != null) {
-                val trimmedLine = line!!.trim()
-                // Keep metadata in special entry
-                if (isLrcMetadata(trimmedLine)) {
-                    val key = trimmedLine.substringBefore(":").removePrefix("[")
-                    val value = trimmedLine.substringAfter(":").removeSuffix("]")
-                    txtEntryList.add(LrcEntryMeta(key, value))
-                } else if (trimmedLine.isNotEmpty()) {
-                    txtEntryList.add(LrcEntryTxt(trimmedLine, lineIndex))
-                    lineIndex++
-                }
-            }
-            br.close()
+        for (line in lines) {
+            val trimmedLine = line.trim()
+            if (trimmedLine.isEmpty()) continue
 
-            return if (txtEntryList.isNotEmpty()) txtEntryList else null
-        } catch (e: IOException) {
-            e.printStackTrace()
-            return null
+            // Keep metadata in special entry
+            val metaEntry = parseMetadata(trimmedLine)
+            if (metaEntry != null) meta.add(metaEntry)
+            else entries.add(LrcEntryTxt(trimmedLine, entries.size))
         }
+
+        return if (entries.isNotEmpty()) ParsedLyrics(entries, meta, true) else null
     }
 
     /**
-     * Check if a line is LRC metadata (like [ar:Artist], [ti:Title], etc.)
+     * Parse a metadata line (like [ar:Artist], [ti:Title], etc.)
      */
-    private fun isLrcMetadata(line: String): Boolean {
-        return PATTERN_METADATA.matcher(line).matches()
+    internal fun parseMetadata(line: String): LrcEntryMeta? {
+        if (!PATTERN_METADATA.matches(line)) return null
+
+        val key = line.substringBefore(":").removePrefix("[")
+        val value = line.substringAfter(":").removeSuffix("]")
+        return LrcEntryMeta(key, value)
     }
 
     /**
-     * Parse a single line of lyrics
+     * Parse a single line of lyrics. A line can have several timestamps (for repeated lines), so it results in an entry for each.
      */
-    private fun parseLine(line: String): List<LrcEntry>? {
-        if (TextUtils.isEmpty(line)) {
-            return null
-        }
+    private fun parseLine(line: String): List<LrcEntryLine> {
+        val lineMatch = PATTERN_LINE.find(line) ?: return emptyList()
 
-        val trimmedLine = line.trim()
+        val times = PATTERN_TIME.findAll(lineMatch.groupValues[1]).map { toMillis(it.groupValues[1], it.groupValues[2], it.groupValues[3]) }.toList()
+        val raw = lineMatch.groupValues.last() // what follows the timestamps, as is
 
-        val entryList = mutableListOf<LrcEntry>()
-        if (isLrcMetadata(trimmedLine)) {
-            val key = trimmedLine.substringBefore(":").removePrefix("[")
-            val value = trimmedLine.substringAfter(":").removeSuffix("]")
-            entryList.add(LrcEntryMeta(key, value))
-            return entryList
-        }
+        // multi-part line (with party identifier)?
+        val partyMatch = PATTERN_PARTY.find(raw)
+        val partyId = partyMatch?.groupValues?.get(1)
+        val textWithTiming = partyMatch?.groupValues?.get(2) ?: raw
 
-        // Check if this is a multi-part line (with party identifier)
-        val partyMatcher = PATTERN_PARTY.matcher(trimmedLine)
-        if (partyMatcher.matches()) {
-            return parsePartyLine(trimmedLine, partyMatcher)
-        }
-
-        // Check if this is a regular line with timestamps
-        val lineMatcher = PATTERN_LINE.matcher(trimmedLine)
-        if (!lineMatcher.matches()) {
-            return null
-        }
-
-        val times = lineMatcher.group(1) ?: return null
-        val text = lineMatcher.group(3) ?: return null
-
-        // Check if text contains word-level timing
-        val words = parseWordTiming(text)
-
-        val timeMatcher = PATTERN_TIME.matcher(times)
-        while (timeMatcher.find()) {
-            val min = timeMatcher.group(1)?.toLongOrNull() ?: 0
-            val sec = timeMatcher.group(2)?.toLongOrNull() ?: 0
-            val milString = timeMatcher.group(3) ?: "0"
-            var mil = milString.toLongOrNull() ?: 0
-
-            // If milliseconds is two digits, multiply by 10
-            if (milString.length == 2) {
-                mil *= 10
-            }
-
-            val time = min * DateUtils.MINUTE_IN_MILLIS + sec * DateUtils.SECOND_IN_MILLIS + mil
-
-            if (words != null) {
-                // Create enhanced entry with word timing
-                entryList.add(LrcEntryLineExt(time, getCleanText(text), words = words))
-            } else {
-                // Create regular entry
-                entryList.add(LrcEntryLine(time, text))
-            }
-        }
-        return entryList
-    }
-
-    /**
-     * Parse enhanced line with party identifier
-     */
-    private fun parsePartyLine(line: String, partyMatcher: java.util.regex.Matcher): List<LrcEntryLine>? {
-        // Extract timestamps, party ID, and text
-        val timeStamps = mutableListOf<Long>()
-        val timeMatcher = PATTERN_TIME.matcher(line)
-
-        while (timeMatcher.find()) {
-            val min = timeMatcher.group(1)?.toLongOrNull() ?: 0
-            val sec = timeMatcher.group(2)?.toLongOrNull() ?: 0
-            val milString = timeMatcher.group(3) ?: "0"
-            var mil = milString.toLongOrNull() ?: 0
-
-            if (milString.length == 2) {
-                mil *= 10
-            }
-
-            val time = min * DateUtils.MINUTE_IN_MILLIS + sec * DateUtils.SECOND_IN_MILLIS + mil
-            timeStamps.add(time)
-        }
-
-        if (timeStamps.isEmpty()) return null
-
-        val partyId = partyMatcher.group(1)
-        val textWithTiming = partyMatcher.group(2)?.trim() ?: ""
-
-        // Parse word timing if present
+        // word-level timing?
         val words = parseWordTiming(textWithTiming)
-        val cleanText = getCleanText(textWithTiming)
 
-        val entryList = mutableListOf<LrcEntryLine>()
-        for (time in timeStamps) {
-            if (words != null) {
-                entryList.add(LrcEntryLineExt(time, cleanText, partyId = partyId, words = words))
-            } else {
-                entryList.add(LrcEntryLineExt(time, cleanText, partyId = partyId))
-            }
+        if (partyId == null && words == null) {
+            val text = raw.trim()
+            return times.map { LrcEntryLine(it, text, raw) }
         }
 
-        return entryList
+        val text = getCleanText(textWithTiming)
+        return times.map { LrcEntryLineExt(it, text, raw, partyId, words) }
     }
 
     /**
@@ -205,198 +189,122 @@ object LrcUtils {
      */
     private fun parseWordTiming(text: String): List<LrcEntryLineExt.WordSegment>? {
         val words = mutableListOf<LrcEntryLineExt.WordSegment>()
+        var offset = 0 // where we are in the text without the tags
+        var lastEnd = 0
 
         // Try paired timestamp format first: <start>word<end>
-        val pairedMatcher = PATTERN_WORD_PAIRED.matcher(text)
-        if (pairedMatcher.find()) {
-            // Use paired format
-            val processedText = StringBuilder()
-            var lastEnd = 0
+        val paired = PATTERN_WORD_PAIRED.findAll(text).toList()
+        if (paired.isNotEmpty()) {
+            for (match in paired) {
+                val wordText = match.groupValues[5]
+                val startTime = toMillis(match.groupValues[2], match.groupValues[3], match.groupValues[4])
+                val endTime = toMillis(match.groupValues[7], match.groupValues[8], match.groupValues[9])
 
-            do {
-                val startTimeStr = pairedMatcher.group(1)
-                val wordText = pairedMatcher.group(2)
-                val endTimeStr = pairedMatcher.group(3)
-
-                val startTime = parseTimeString(startTimeStr)
-                val endTime = parseTimeString(endTimeStr)
-
-                val startOffset = processedText.length
-                processedText.append(wordText)
-                val endOffset = processedText.length
-
-                words.add(LrcEntryLineExt.WordSegment(
-                    text = wordText,
-                    startTime = startTime,
-                    endTime = endTime,
-                    startOffset = startOffset,
-                    endOffset = endOffset
-                ))
-
-                lastEnd = pairedMatcher.end()
-            } while (pairedMatcher.find())
-
-            // Add remaining text without timing
-            if (lastEnd < text.length) {
-                val remainingText = text.substring(lastEnd).replace(Regex("<[^>]+>"), "").trim()
-                if (remainingText.isNotEmpty()) {
-                    words.add(LrcEntryLineExt.WordSegment(
-                        text = remainingText,
-                        startTime = words.lastOrNull()?.endTime ?: 0,
-                        endTime = words.lastOrNull()?.endTime ?: 0,
-                        startOffset = processedText.length,
-                        endOffset = processedText.length + remainingText.length
-                    ))
-                    processedText.append(remainingText)
-                }
+                words.add(LrcEntryLineExt.WordSegment(wordText, startTime, endTime, offset, offset + wordText.length))
+                offset += wordText.length
+                lastEnd = match.range.last + 1
             }
 
-            return if (words.isNotEmpty()) words else null
-        }
+        } else {
+            // Try before-word format: <time> word
+            val before = PATTERN_WORD_BEFORE.findAll(text).toList()
+            if (before.isEmpty()) return null
 
-        // Try before-word format: <time> word
-        val beforeMatcher = PATTERN_WORD_BEFORE.matcher(text)
-        if (beforeMatcher.find()) {
-            var currentTime = 0L
-            val processedText = StringBuilder()
-            var lastEnd = 0
+            for (match in before) {
+                val wordText = match.groupValues[5]
+                val time = toMillis(match.groupValues[2], match.groupValues[3], match.groupValues[4])
 
-            do {
-                val timeStr = beforeMatcher.group(1)
-                val wordText = beforeMatcher.group(2)
+                words.add(LrcEntryLineExt.WordSegment(wordText, time, time, offset, offset + wordText.length)) // the end time is updated below
+                offset += wordText.length
+                lastEnd = match.range.last + 1
+            }
 
-                currentTime = parseTimeString(timeStr)
-
-                val startOffset = processedText.length
-                processedText.append(wordText)
-                val endOffset = processedText.length
-
-                words.add(LrcEntryLineExt.WordSegment(
-                    text = wordText,
-                    startTime = currentTime,
-                    endTime = currentTime, // Will be updated by next word or end of line
-                    startOffset = startOffset,
-                    endOffset = endOffset
-                ))
-
-                lastEnd = beforeMatcher.end()
-            } while (beforeMatcher.find())
-
-            // Update end times based on next word's start time
+            // a word ends when the next one starts
             for (i in 0 until words.size - 1) {
                 words[i] = words[i].copy(endTime = words[i + 1].startTime)
             }
-
-            // Add remaining text without timing
-            if (lastEnd < text.length) {
-                val remainingText = text.substring(lastEnd).replace(Regex("<[^>]+>"), "").trim()
-                if (remainingText.isNotEmpty()) {
-                    words.add(LrcEntryLineExt.WordSegment(
-                        text = remainingText,
-                        startTime = currentTime,
-                        endTime = currentTime,
-                        startOffset = processedText.length,
-                        endOffset = processedText.length + remainingText.length
-                    ))
-                    processedText.append(remainingText)
-                }
-            }
-
-            return if (words.isNotEmpty()) words else null
         }
 
-        return null
+        // Add remaining text without timing
+        if (lastEnd < text.length) {
+            val remainingText = getCleanText(text.substring(lastEnd))
+            if (remainingText.isNotEmpty()) {
+                val time = words.lastOrNull()?.endTime ?: 0
+                words.add(LrcEntryLineExt.WordSegment(remainingText, time, time, offset, offset + remainingText.length))
+            }
+        }
+
+        return words.ifEmpty { null }
     }
 
-    /**
-     * Parse time string in format mm:ss.xxx
-     */
-    private fun parseTimeString(timeStr: String): Long {
-        val parts = timeStr.split(":")
-        if (parts.size != 2) return 0L
-
-        val min = parts[0].toLongOrNull() ?: 0L
-        val secParts = parts[1].split(".")
-        val sec = secParts[0].toLongOrNull() ?: 0L
-        val mil = if (secParts.size > 1) {
-            val milString = secParts[1]
-            var mil = milString.toLongOrNull() ?: 0L
-            if (milString.length == 2) mil *= 10
-            mil
-        } else 0L
-
-        return min * DateUtils.MINUTE_IN_MILLIS + sec * DateUtils.SECOND_IN_MILLIS + mil
+    private fun toMillis(minutes: String, seconds: String, fraction: String): Long {
+        val millis = when (fraction.length) {
+            0 -> 0L
+            1 -> fraction.toLong() * 100
+            2 -> fraction.toLong() * 10
+            else -> fraction.toLong()
+        }
+        return minutes.toLong() * MINUTE + seconds.toLong() * SECOND + millis
     }
 
     /**
      * Remove timing markup from text
      */
     private fun getCleanText(text: String): String {
-        return text.replace(Regex("<[^>]+>"), "").trim()
+        return text.replace(PATTERN_INLINE_TAG, "").trim()
+    }
+
+    /**
+     * Moves the word timings (<mm:ss.xx>) of a line by the given amount
+     */
+    fun shiftInlineTimes(raw: String, deltaMillis: Long): String {
+        if (deltaMillis == 0L) return raw
+
+        return PATTERN_INLINE_TIME.replace(raw) { match ->
+            val time = toMillis(match.groupValues[1], match.groupValues[2], match.groupValues[3]) + deltaMillis
+            "<${formatTime(time.coerceAtLeast(0), forceMillis = match.groupValues[3].length == 3)}>"
+        }
     }
 
     /**
      * Add wait entries for long pauses and intro
      */
-    private fun addWaitEntries(lrcEntries: List<LrcEntry>): List<LrcEntry> {
-        if (lrcEntries.isEmpty()) {
-            return emptyList()
-        }
+    private fun addWaitEntries(lines: List<LrcEntryLine>): List<LrcEntry> {
+        if (lines.isEmpty()) return emptyList()
 
-        val toProcessLrcEntries = mutableListOf<LrcEntry>()
         val result = mutableListOf<LrcEntry>()
-
-        // Skip header metadata entries
-        for (e in lrcEntries) {
-            if (e is LrcEntryMeta) {
-                result.add(e)
-            } else {
-                toProcessLrcEntries.add(e)
-            }
-        }
 
         // Calculate pause statistics
         val pauses = mutableListOf<Long>()
-        for (i in 1 until toProcessLrcEntries.size) {
-            val pause = toProcessLrcEntries[i].getTime() - toProcessLrcEntries[i - 1].getTime()
-            if (pause > 0) {
-                pauses.add(pause)
-            }
+        for (i in 1 until lines.size) {
+            val pause = lines[i].getTime() - lines[i - 1].getTime()
+            if (pause > 0) pauses.add(pause)
         }
 
-        // Calculate mean pause duration
-        val meanPause = if (pauses.isNotEmpty()) {
-            pauses.sum() / pauses.size
-        } else {
-            5 * DateUtils.SECOND_IN_MILLIS // Default 5 seconds if no pauses found
-        }
+        // Calculate mean pause duration (5 seconds if no pauses found)
+        val meanPause = if (pauses.isNotEmpty()) pauses.sum() / pauses.size else 5 * SECOND
 
         // Threshold for long pauses (5 times the mean, minimum 10 seconds)
-        val longPauseThreshold = maxOf(meanPause * 5, 10 * DateUtils.SECOND_IN_MILLIS)
+        val longPauseThreshold = maxOf(meanPause * 5, 10 * SECOND)
 
         // Add intro wait entry if first lyrics starts after 5 seconds
-        val firstLyricsTime = toProcessLrcEntries.first().getTime()
-        if (firstLyricsTime > 5 * DateUtils.SECOND_IN_MILLIS) {
+        val firstLyricsTime = lines.first().getTime()
+        if (firstLyricsTime > 5 * SECOND) {
             result.add(LrcEntryWait(0L, firstLyricsTime, LrcEntryWait.WaitReason.INTRO))
         }
 
         // Add lyrics and wait entries for long pauses
-        for (i in toProcessLrcEntries.indices) {
-            result.add(toProcessLrcEntries[i])
+        for (i in lines.indices) {
+            result.add(lines[i])
+            if (i == lines.size - 1) break
 
             // Check if there's a long pause before the next lyrics
-            if (i < toProcessLrcEntries.size - 1) {
-                val currentTime = toProcessLrcEntries[i].getTime()
-                val nextTime = toProcessLrcEntries[i + 1].getTime()
-                val pause = nextTime - currentTime
+            val currentTime = lines[i].getTime()
+            val nextTime = lines[i + 1].getTime()
 
-                if (pause >= longPauseThreshold) {
-                    result.add(LrcEntryWait(
-                        currentTime + 5 * DateUtils.SECOND_IN_MILLIS, // Start wait 5 second after current lyrics
-                        nextTime,
-                        LrcEntryWait.WaitReason.LONG_PAUSE
-                    ))
-                }
+            if (nextTime - currentTime >= longPauseThreshold) {
+                // Start wait 5 second after current lyrics
+                result.add(LrcEntryWait(currentTime + 5 * SECOND, nextTime, LrcEntryWait.WaitReason.LONG_PAUSE))
             }
         }
 
@@ -404,10 +312,50 @@ object LrcUtils {
     }
 
     /**
+     * Builds the content of an LRC file.
+     * Lines that weren't synced yet (i.e. they're at 00:00, as plain text lyrics start out) are placed a second after the line before them.
+     */
+    fun buildLrc(meta: List<LrcEntryMeta>, lines: List<LrcEntryLine>): String {
+        val builder = StringBuilder()
+
+        // the tool tag is ours
+        val toolTag = LrcEntryMeta("tool", TOOL_NAME)
+        val tags = meta.map { if (it.getKey() == "tool") toolTag else it }.toMutableList()
+        if (!tags.contains(toolTag)) tags.add(0, toolTag)
+
+        for (tag in tags) builder.append('[').append(tag.getKey()).append(':').append(tag.getValue()).append("]\n")
+
+        var lastTime = 0L
+        lines.forEachIndexed { index, line ->
+            var time = line.getTime()
+            if (time == 0L && index > 0) time = lastTime + SECOND
+            lastTime = time
+
+            // a line that's timed word by word in milliseconds has its own time in milliseconds as well (that's how such files are written,
+            // and it keeps their lines as they were when the file is saved after a small change)
+            val isInMillis = PATTERN_INLINE_MILLIS.containsMatchIn(line.getRaw())
+            builder.append('[').append(formatTime(time, isInMillis)).append(']').append(line.getRaw()).append('\n')
+        }
+
+        return builder.toString()
+    }
+
+    /**
+     * Format time in milliseconds to LRC format: mm:ss.xx (or mm:ss.xxx when the time doesn't fit in hundredths)
+     */
+    fun formatTime(timeMs: Long, forceMillis: Boolean = false): String {
+        val minutes = timeMs / MINUTE
+        val seconds = (timeMs % MINUTE) / SECOND
+        val millis = timeMs % SECOND
+
+        return if (forceMillis || millis % 10 != 0L) String.format(Locale.US, "%02d:%02d.%03d", minutes, seconds, millis)
+        else String.format(Locale.US, "%02d:%02d.%02d", minutes, seconds, millis / 10)
+    }
+
+    /**
      * Format countdown time as seconds
      */
     fun formatCountdown(milli: Long): String {
-        val totalSeconds = (milli / 1000L).toInt()
-        return if (totalSeconds > 0) "$totalSeconds" else "0"
+        return (milli / SECOND).coerceAtLeast(0).toString()
     }
 }

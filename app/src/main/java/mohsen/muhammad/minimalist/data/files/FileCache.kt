@@ -13,16 +13,18 @@ object FileCache {
 	private val lastModifiedCache = HashMap<String, Long>()
 
 	// cache API
+	@Synchronized
 	fun getExplorerFilesByDirectory(f: File): ArrayList<ExplorerFile> {
 		val path = f.absolutePath
 		var files = fileCache[path]
+		val lastModified = f.lastModified()
 
 		// if not cached, or directory was modified more recently than the cache
-		if (files == null || f.lastModified() > (lastModifiedCache[path] ?: 0L)) {
+		if (files == null || lastModified > (lastModifiedCache[path] ?: 0L)) {
 			files = ExplorerFile.listExplorerFiles(path)
 			fileCache[path] = files
 
-			lastModifiedCache[path] = f.lastModified()
+			lastModifiedCache[path] = lastModified
 		}
 
 		return files
@@ -30,18 +32,6 @@ object FileCache {
 
 	fun getMediaPathsByPath(path: String): List<String> {
 		val parentDir = File(path).parentFile ?: return emptyList()
-		val parentDirPath = parentDir.absolutePath
-
-		var files = fileCache[parentDir.absolutePath]
-
-		// if not cached, or directory was modified more recently than the cache
-		if (files == null || parentDir.lastModified() > (lastModifiedCache[parentDirPath] ?: 0L)) {
-			files = ExplorerFile.listExplorerFiles(parentDirPath)
-			fileCache[parentDirPath] = files
-
-			lastModifiedCache[parentDirPath] = parentDir.lastModified()
-		}
-
-		return files.filter { file -> !file.isDirectory }.map { file -> file.absolutePath }
+		return getExplorerFilesByDirectory(parentDir).filter { file -> !file.isDirectory }.map { file -> file.absolutePath }
 	}
 }

@@ -19,14 +19,17 @@ fun MediaPlayer.playPause(play: Boolean) {
 	}
 }
 
-fun MediaPlayer.prepareSource(path: String) {
-	try {
+// returns whether the source is ready to be played
+fun MediaPlayer.prepareSource(path: String): Boolean {
+	return try {
 		reset()
 		setDataSource(path)
 		prepare()
+		true
 
 	} catch (e: Exception) {
 		e.printStackTrace()
+		false
 	}
 }
 
@@ -46,6 +49,15 @@ val MediaPlayer.currentPositionSafe: Int
 	get() {
 		return try {
 			currentPosition
+		} catch (e: Exception) {
+			0
+		}
+	}
+
+val MediaPlayer.durationSafe: Int
+	get() {
+		return try {
+			duration.coerceAtLeast(0)
 		} catch (e: Exception) {
 			0
 		}

@@ -1,77 +1,401 @@
 <?xml version="1.0" encoding="utf-8"?>
-<FrameLayout
+<LinearLayout
     xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
-    android:layout_height="match_parent">
+    android:layout_height="match_parent"
+    android:orientation="vertical">
 
-    <!-- Synchronized Lyrics View -->
-    <mohsen.muhammad.minimalist.app.lyrics.LrcView
-        android:id="@+id/lyricsView"
+    <!-- Mode banner: says which mode the lyrics are in (sync/edit), and what to do there -->
+    <mohsen.muhammad.minimalist.core.ExtendedLinearLayout
+        android:id="@+id/modeBanner"
         android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        app:lrcAnimationDuration="1000"
-        app:lrcDividerHeight="@dimen/spacingLarge"
-        app:lrcLabel="@string/no_lyrics_found"
-        app:lrcNormalTextSize="32sp"
-        app:lrcPadding="@dimen/spacingMedium"
-        app:lrcTextGravity="center"
-        app:lrcTextSize="30sp"
-        app:lrcTimeTextSize="@dimen/textMedium"
-        app:lrcTimelineHeight="@dimen/chapterIndicatorHeight"
-        />
-
-    <!-- No Lyrics Found View -->
-    <TextView
-        android:id="@+id/noLyricsFound"
-        android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:gravity="center"
-        android:text="@string/no_lyrics_found"
-        android:textSize="@dimen/textHuge"
-        android:textColor="@color/explorerForegroundLight"
-        android:visibility="gone" />
-
-    <!-- Edit Mode Text Editor -->
-    <ScrollView
-        android:id="@+id/editModeScrollView"
-        android:layout_width="match_parent"
-        android:layout_height="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="@dimen/spacingLarge"
+        android:layout_marginEnd="@dimen/spacingLarge"
+        android:layout_marginBottom="@dimen/spacingMedium"
+        android:paddingStart="@dimen/spacingMediumLarge"
+        android:paddingEnd="@dimen/spacingMediumLarge"
+        android:paddingTop="@dimen/spacingMedium"
+        android:paddingBottom="@dimen/spacingMedium"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
         android:visibility="gone"
-        android:padding="@dimen/spacingMedium">
+        app:cornerRadius="@dimen/cornerRadiusLarge"
+        app:fillColor="@color/mainForeground"
+        tools:visibility="visible">
 
-        <EditText
-            android:id="@+id/editModeTextEditor"
+        <ImageView
+            android:id="@+id/modeIcon"
+            android:layout_width="20dp"
+            android:layout_height="20dp"
+            android:importantForAccessibility="no"
+            android:src="@drawable/ic_sync"
+            app:tint="@color/mainBackground" />
+
+        <TextView
+            android:id="@+id/modeTitle"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="@dimen/spacingMedium"
+            android:textAllCaps="true"
+            android:textColor="@color/mainBackground"
+            android:textSize="@dimen/textMedium"
+            android:textStyle="bold"
+            tools:text="Sync" />
+
+        <TextView
+            android:id="@+id/modeHint"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="@dimen/spacingMediumLarge"
+            android:layout_weight="1"
+            android:ellipsize="end"
+            android:maxLines="2"
+            android:textColor="@color/mainBackground"
+            android:textSize="@dimen/textMedium"
+            tools:text="Tap each line the moment it starts" />
+
+    </mohsen.muhammad.minimalist.core.ExtendedLinearLayout>
+
+    <!-- Sync tools: moving all the lines in time, and how tapping works -->
+    <LinearLayout
+        android:id="@+id/syncToolbar"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="@dimen/spacingLarge"
+        android:layout_marginEnd="@dimen/spacingLarge"
+        android:layout_marginBottom="@dimen/spacingMedium"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:visibility="gone"
+        tools:visibility="visible">
+
+        <TextView
+            android:id="@+id/shiftBack"
+            style="@style/LyricsChip"
+            android:contentDescription="@string/lyrics_shift_back"
+            android:text="@string/lyrics_shift_back_label" />
+
+        <TextView
+            android:id="@+id/shiftLabel"
+            style="@style/LyricsTime"
+            android:minWidth="60dp"
+            tools:text="+0.3 s" />
+
+        <TextView
+            android:id="@+id/shiftForward"
+            style="@style/LyricsChip"
+            android:contentDescription="@string/lyrics_shift_forward"
+            android:text="@string/lyrics_shift_forward_label" />
+
+        <Space
+            android:layout_width="0dp"
+            android:layout_height="0dp"
+            android:layout_weight="1" />
+
+        <TextView
+            android:id="@+id/rippleToggle"
+            style="@style/LyricsChip"
+            android:text="@string/lyrics_ripple" />
+
+        <TextView
+            android:id="@+id/wordsToggle"
+            style="@style/LyricsChip"
+            android:layout_marginStart="@dimen/spacingMedium"
+            android:text="@string/lyrics_words" />
+
+    </LinearLayout>
+
+    <!-- Edit tools: looking lyrics up, and which editor is used -->
+    <LinearLayout
+        android:id="@+id/editToolbar"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="@dimen/spacingLarge"
+        android:layout_marginEnd="@dimen/spacingLarge"
+        android:layout_marginBottom="@dimen/spacingMedium"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:visibility="gone">
+
+        <TextView
+            android:id="@+id/searchLyrics"
+            style="@style/LyricsChip"
+            android:drawablePadding="@dimen/spacingSmallMedium"
+            android:text="@string/lyrics_search"
+            app:drawableStartCompat="@drawable/ic_search_lyrics"
+            app:drawableTint="@color/mainForeground" />
+
+        <Space
+            android:layout_width="0dp"
+            android:layout_height="0dp"
+            android:layout_weight="1" />
+
+        <TextView
+            android:id="@+id/editorToggle"
+            style="@style/LyricsChip"
+            android:text="@string/lyrics_editor_text" />
+
+    </LinearLayout>
+
+    <FrameLayout
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1">
+
+        <!-- Synchronized Lyrics View -->
+        <mohsen.muhammad.minimalist.app.lyrics.LrcView
+            android:id="@+id/lyricsView"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:visibility="invisible"
+            app:lrcAnimationDuration="1000"
+            app:lrcDividerHeight="@dimen/spacingLarge"
+            app:lrcNormalTextSize="32sp"
+            app:lrcPadding="@dimen/spacingMedium"
+            app:lrcTextGravity="center"
+            app:lrcTextSize="30sp"
+            app:lrcTimeTextSize="@dimen/textMedium"
+            />
+
+        <!-- No Lyrics Found View -->
+        <LinearLayout
+            android:id="@+id/noLyricsFound"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:gravity="center"
+            android:orientation="vertical"
+            android:visibility="gone">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/no_lyrics_found"
+                android:textColor="@color/explorerForegroundLight"
+                android:textSize="@dimen/textHuge" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="@dimen/spacingMedium"
+                android:text="@string/no_lyrics_hint"
+                android:textColor="@color/explorerForegroundLight"
+                android:textSize="@dimen/textMedium" />
+
+            <TextView
+                android:id="@+id/searchLyricsEmpty"
+                style="@style/LyricsChip"
+                android:layout_marginTop="@dimen/spacingXLarge"
+                android:drawablePadding="@dimen/spacingSmallMedium"
+                android:text="@string/lyrics_search"
+                app:drawableStartCompat="@drawable/ic_search_lyrics"
+                app:drawableTint="@color/mainForeground" />
+
+        </LinearLayout>
+
+        <!-- Edit Mode Text Editor -->
+        <ScrollView
+            android:id="@+id/editModeScrollView"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:fillViewport="true"
+            android:paddingStart="@dimen/spacingLarge"
+            android:paddingEnd="@dimen/spacingLarge"
+            android:visibility="gone">
+
+            <EditText
+                android:id="@+id/editModeTextEditor"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:background="@android:color/transparent"
+                android:gravity="start|top"
+                android:hint="@string/enter_lyrics_here"
+                android:importantForAutofill="no"
+                android:inputType="textMultiLine|textNoSuggestions"
+                android:lineSpacingExtra="@dimen/spacingSmall"
+                android:textColor="@color/mainForeground"
+                android:textColorHint="@color/explorerForegroundLight"
+                android:textSize="@dimen/textLarge" />
+
+        </ScrollView>
+
+        <!-- Line editor: the lyrics as they're displayed, with the text of each line editable in place -->
+        <ScrollView
+            android:id="@+id/lineEditorScrollView"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:clipToPadding="false"
+            android:visibility="gone">
+
+            <LinearLayout
+                android:id="@+id/lineEditorRows"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:descendantFocusability="beforeDescendants"
+                android:focusable="true"
+                android:focusableInTouchMode="true"
+                android:orientation="vertical"
+                android:paddingStart="@dimen/spacingMedium"
+                android:paddingEnd="@dimen/spacingMedium"
+                android:paddingBottom="160dp" />
+
+        </ScrollView>
+
+    </FrameLayout>
+
+    <!-- Inspector of the line editor: the times of the line, and of the segment that the cursor is in -->
+    <mohsen.muhammad.minimalist.core.ExtendedLinearLayout
+        android:id="@+id/inspector"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="@dimen/spacingMedium"
+        android:layout_marginTop="@dimen/spacingSmall"
+        android:layout_marginEnd="@dimen/spacingMedium"
+        android:layout_marginBottom="@dimen/spacingSmall"
+        android:orientation="vertical"
+        android:paddingStart="@dimen/spacingMedium"
+        android:paddingTop="@dimen/spacingSmallMedium"
+        android:paddingEnd="@dimen/spacingMedium"
+        android:paddingBottom="@dimen/spacingSmallMedium"
+        android:visibility="gone"
+        app:cornerRadius="@dimen/cornerRadiusLarge"
+        app:strokeColor="@color/multiSelectBorder"
+        app:strokeWidth="1dp"
+        tools:visibility="visible">
+
+        <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:background="@android:color/transparent"
-            android:textSize="@dimen/textLarge"
-            android:textColor="@color/mainForeground"
-            android:textColorHint="@color/explorerForegroundLight"
-            android:hint="@string/enter_lyrics_here"
-            android:gravity="start|top"
-            android:inputType="textMultiLine|textCapSentences"
-            android:scrollbars="vertical"
-            android:minLines="20"
-            android:lineSpacingExtra="@dimen/spacingSmall"
-            android:focusable="true"
-            android:focusableInTouchMode="true"
-            android:clickable="true"
-            android:longClickable="true"
-            android:textIsSelectable="true" />
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
 
-    </ScrollView>
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:text="@string/lyrics_inspector_line"
+                android:textAllCaps="true"
+                android:textColor="@color/explorerForegroundLight"
+                android:textSize="@dimen/textSmall"
+                android:textStyle="bold" />
 
-    <!-- Mode Indicator -->
-    <TextView
-        android:id="@+id/modeIndicator"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_gravity="top|end"
-        android:layout_margin="@dimen/spacingMedium"
-        android:background="@android:color/transparent"
-        android:textSize="@dimen/textMedium"
-        android:textColor="@color/mainForeground"
-        android:alpha="0.8" />
+            <TextView
+                android:id="@+id/lineTimeBack"
+                style="@style/LyricsNudge"
+                android:contentDescription="@string/lyrics_earlier"
+                android:text="@string/lyrics_minus" />
 
-</FrameLayout>
+            <TextView
+                android:id="@+id/lineTimeValue"
+                style="@style/LyricsTime"
+                tools:text="00:17.59" />
+
+            <TextView
+                android:id="@+id/lineTimeForward"
+                style="@style/LyricsNudge"
+                android:contentDescription="@string/lyrics_later"
+                android:text="@string/lyrics_plus" />
+
+            <ImageView
+                android:id="@+id/lineTimeNow"
+                style="@style/LyricsIconButton"
+                android:layout_marginStart="@dimen/spacingMedium"
+                android:contentDescription="@string/lyrics_set_now"
+                android:src="@drawable/ic_sync"
+                app:tint="@color/mainForeground" />
+
+            <ImageView
+                android:id="@+id/linePlay"
+                style="@style/LyricsIconButton"
+                android:contentDescription="@string/lyrics_play_line"
+                android:src="@drawable/ic_play_arrow_24dp"
+                app:tint="@color/mainForeground" />
+
+            <ImageView
+                android:id="@+id/lineDelete"
+                style="@style/LyricsIconButton"
+                android:contentDescription="@string/lyrics_delete_line"
+                android:src="@drawable/ic_close"
+                app:tint="@color/mainForeground" />
+
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/spacingSmall"
+            android:gravity="center_vertical"
+            android:minHeight="32dp"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/segmentText"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:textColor="@color/mainForeground"
+                android:textSize="@dimen/textMedium"
+                android:textStyle="bold"
+                tools:text="the wolf" />
+
+            <LinearLayout
+                android:id="@+id/segmentTimes"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:id="@+id/segmentStartBack"
+                    style="@style/LyricsNudge"
+                    android:layout_width="30dp"
+                    android:contentDescription="@string/lyrics_earlier"
+                    android:text="@string/lyrics_minus" />
+
+                <TextView
+                    android:id="@+id/segmentStartValue"
+                    style="@style/LyricsTime"
+                    android:minWidth="74dp"
+                    tools:text="00:17.877" />
+
+                <TextView
+                    android:id="@+id/segmentStartForward"
+                    style="@style/LyricsNudge"
+                    android:layout_width="30dp"
+                    android:contentDescription="@string/lyrics_later"
+                    android:text="@string/lyrics_plus" />
+
+                <TextView
+                    android:id="@+id/segmentEndBack"
+                    style="@style/LyricsNudge"
+                    android:layout_width="30dp"
+                    android:layout_marginStart="@dimen/spacingMedium"
+                    android:contentDescription="@string/lyrics_earlier"
+                    android:text="@string/lyrics_minus" />
+
+                <TextView
+                    android:id="@+id/segmentEndValue"
+                    style="@style/LyricsTime"
+                    android:minWidth="74dp"
+                    tools:text="00:18.381" />
+
+                <TextView
+                    android:id="@+id/segmentEndForward"
+                    style="@style/LyricsNudge"
+                    android:layout_width="30dp"
+                    android:contentDescription="@string/lyrics_later"
+                    android:text="@string/lyrics_plus" />
+
+            </LinearLayout>
+
+        </LinearLayout>
+
+    </mohsen.muhammad.minimalist.core.ExtendedLinearLayout>
+
+</LinearLayout>
