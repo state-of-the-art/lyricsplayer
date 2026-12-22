@@ -1,8 +1,11 @@
 package mohsen.muhammad.minimalist.app.main
 
+import android.app.SearchManager
+import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.os.Bundle
+import android.provider.MediaStore
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.app.AppCompatDelegate
 import mohsen.muhammad.minimalist.R
@@ -25,7 +28,31 @@ class MainActivity : AppCompatActivity() {
 			supportFragmentManager.beginTransaction()
 					.replace(R.id.container, MainFragment.newInstance())
 					.commitNow()
+
+			handleIntent(intent)
 		}
+	}
+
+	// (there's only ever one of this activity, so this is how it's asked for something while it's around)
+	override fun onNewIntent(intent: Intent) {
+		super.onNewIntent(intent)
+		handleIntent(intent)
+	}
+
+	// another app asked for something to be played: "open with" in a file manager, "play <something>" said to an assistant
+	private fun handleIntent(intent: Intent?) {
+		if (intent == null) return
+		if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return // brought back from the recents: that was played back then
+
+		val fragment = supportFragmentManager.findFragmentById(R.id.container) as? MainFragment ?: return
+		when (intent.action) {
+			Intent.ACTION_VIEW -> fragment.open(intent.data ?: return)
+			MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH -> fragment.search(intent.getStringExtra(SearchManager.QUERY).orEmpty())
+			else -> return
+		}
+
+		// that's taken care of...and the activity may be started again with the intent that it has (see recreate)
+		if (intent === this.intent) setIntent(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
 	}
 
 	// the window changes in place (see MainFragment.onConfigurationChanged)

@@ -10,6 +10,8 @@ Based on minimalist player: https://github.com/Muhammad-Mohsen/minimalist-music-
 - Dynamic queues (long-press a music file)
 - Audiobook chapters
 - Lock screen + Bluetooth controls
+- Headsets, and cars: a media button starts the player when it isn't running (right where it left off), the library can be browsed from the car's screen (the directories of the music directory, where the car supports it), and the system's media controls can pick the playback up after the player was closed
+- Opens audio files from other apps ("Open with" in a file manager, a download, an attachment), and can be made the default app for them
 - Light/Dark Modes
 - Remembers playback state between runs
 - Lyrics (`.lrc`/`.txt` next to the track): line, and word-by-word highlighting in several styles (fill, underline, karaoke, fire, water, neon, rainbow)
@@ -42,3 +44,16 @@ The parts that are easy to get wrong, and annoying to check by hand are kept fre
 - `SegmentedLine`, `LyricsDocument`: what the word sync, and the line editor do to a line (timed segments, editing the text around them, splitting/joining lines), and what ends up in the file
 - `WordTrace`: turning the path of a finger along a line into the times of its words (and of the parts of long words)
 - `LyricsSearch`: reading the search results
+
+What the system makes of the player (as the app to open audio files with, and as something a headset/car can control) can be checked on a device with `adb`:
+
+```sh
+# the apps that are offered for an audio file ("Open with")
+adb shell cmd package query-activities --brief -a android.intent.action.VIEW -c android.intent.category.DEFAULT -d content://media/external/audio/media/1 -t audio/mpeg
+
+# the media session: the playback state, the metadata, and the receiver of the media buttons (which is what starts the player when it isn't running)
+adb shell dumpsys media_session
+
+# the media buttons of a headset/car: play (126), pause (127), next (87), previous (88)
+adb shell input keyevent 126
+```

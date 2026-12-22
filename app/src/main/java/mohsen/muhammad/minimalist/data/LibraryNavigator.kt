@@ -103,8 +103,57 @@ class LibraryNavigator(private val list: (File) -> List<File>) {
 		return null
 	}
 
+	/**
+	 * The track to play when something is asked for by name ("play <query>": a voice search), or null when nothing goes by that name.
+	 *
+	 * It's the names of the files, and of the directories that are searched (the tags would have to be read from every file): the answer is
+	 * the track that has the most of the query's words in its name, or the first track of the directory that does. The words that are
+	 * in the names of the directories above it count for less, and they tell the like-named apart ("<title> <artist>").
+	 * Of the equally good matches, it's the one with the shorter name, and then the one that comes first in explorer order.
+	 */
+	fun find(root: File, query: String): File? {
+		val words = wordsOf(query)
+		if (words.isEmpty()) return null
+
+		var best: File? = null
+		var bestScore = 0
+		var bestLength = 0
+		var budget = MAX_SEARCHED_DIRECTORIES
+
+		fun visit(dir: File, above: Set<String>, depth: Int) {
+			if (depth > MAX_DEPTH || budget-- <= 0) return
+
+			for (item in list(dir)) {
+				val name = wordsOf(if (item.isDirectory) item.name else item.nameWithoutExtension)
+
+				val inName = words.count { it in name }
+				val score = inName * 2 + words.count { it !in name && it in above }
+				val isBetter = inName > 0 && (score > bestScore || score == bestScore && name.size < bestLength)
+
+				// (a directory that has nothing to play is no answer)
+				val track = if (!isBetter) null else if (item.isDirectory) firstTrack(item, depth + 1) else item
+				if (track != null) {
+					best = track
+					bestScore = score
+					bestLength = name.size
+				}
+
+				if (item.isDirectory) visit(item, above + name, depth + 1)
+			}
+		}
+		visit(root, emptySet(), 0)
+
+		return best
+	}
+
 	companion object {
 		private const val MAX_DEPTH = 32 // guards against symlink loops
+		private const val MAX_SEARCHED_DIRECTORIES = 10000 // ...and against a search that never ends
+
+		private val NOT_A_WORD = Regex("[^\\p{L}\\p{N}]+")
+
+		// the words of a name/query: letters, and digits (in any language), without the case
+		fun wordsOf(text: String): Set<String> = text.lowercase().split(NOT_A_WORD).filterTo(LinkedHashSet()) { it.isNotEmpty() }
 
 		fun samePath(a: File, b: File) = a.absolutePath == b.absolutePath
 

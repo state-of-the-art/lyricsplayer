@@ -38,9 +38,30 @@ class MediaNotificationManager(private val context: Context, sessionToken: Media
 			.setMediaSession(sessionToken)
 	}
 
+	// The notification is that of a service that's started (as opposed to one that something is only bound to, to look around the library).
+	// It's updated on the background thread, so this is what keeps a notification that's on its way from showing up after it was taken down.
+	private var isActive = false
+
 	init {
 		EventBus.subscribe(this)
 		createChannel()
+	}
+
+	@Synchronized
+	fun activate() {
+		isActive = true
+	}
+
+	// takes the notification down, and keeps it that way
+	@Synchronized
+	fun deactivate() {
+		isActive = false
+		NotificationManagerCompat.from(context).cancel(NOTIFICATION_ID)
+	}
+
+	@Synchronized
+	private fun update() {
+		if (isActive) createNotification() // simply recreating the notification updates it
 	}
 
 	// creates the notification, and displays it
@@ -108,9 +129,7 @@ class MediaNotificationManager(private val context: Context, sessionToken: Media
 				EventType.PAUSE,
 				EventType.TRACK_CHANGE,
 				EventType.METADATA_UPDATE -> {
-					Moirai.BG.post {
-						createNotification() // simply recreating the notification updates it
-					}
+					Moirai.BG.post { update() }
 				}
 			}
 		}

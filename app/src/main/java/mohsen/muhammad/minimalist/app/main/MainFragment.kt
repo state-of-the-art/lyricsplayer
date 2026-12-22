@@ -1,18 +1,20 @@
 package mohsen.muhammad.minimalist.app.main
 
 import android.Manifest
-import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.Configuration
+import android.net.Uri
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.Fragment
+import mohsen.muhammad.minimalist.R
 import mohsen.muhammad.minimalist.app.appbar.AppBarManager
 import mohsen.muhammad.minimalist.app.explorer.ExplorerManager
 import mohsen.muhammad.minimalist.app.lyrics.LyricsManager
@@ -20,12 +22,14 @@ import mohsen.muhammad.minimalist.app.lyrics.StoragePermissionManager
 import mohsen.muhammad.minimalist.app.player.PlaybackManager
 import mohsen.muhammad.minimalist.app.player.PlayerControlsManager
 import mohsen.muhammad.minimalist.app.settings.SettingsManager
+import mohsen.muhammad.minimalist.core.Moirai
 import mohsen.muhammad.minimalist.core.evt.EventBus
 import mohsen.muhammad.minimalist.data.EventSource
 import mohsen.muhammad.minimalist.data.EventType
 import mohsen.muhammad.minimalist.data.State
 import mohsen.muhammad.minimalist.data.SystemEvent
 import mohsen.muhammad.minimalist.data.files.ExplorerFile
+import mohsen.muhammad.minimalist.data.files.OpenedTrack
 import mohsen.muhammad.minimalist.databinding.MainFragmentBinding
 import mohsen.muhammad.minimalist.databinding.PageExplorerBinding
 import mohsen.muhammad.minimalist.databinding.PageLyricsBinding
@@ -47,6 +51,9 @@ class MainFragment : Fragment() {
 	private var pagesLayout: PagesLayout? = null
 
 	private var isStarted = false
+
+	// what another app asked to be played, back when nothing could be (the storage permission was still being asked for)
+	private var pendingRequest: (() -> Unit)? = null
 
 	override fun onCreate(savedInstanceState: Bundle?) {
 		super.onCreate(savedInstanceState)
@@ -178,18 +185,61 @@ class MainFragment : Fragment() {
 				pages.update(resources.configuration.screenWidthDp)
 
 				// service
-				val playerIntent = Intent(requireActivity(), PlaybackManager::class.java)
-				ContextCompat.startForegroundService(requireActivity(), playerIntent)
+				PlaybackManager.start(requireActivity())
 
 				// restore the state, now that everything is initialized
 				// (if the metadata is still being read, the event will be on its way when it's in)
 				if (State.Track.exists && State.Track.isLoaded) EventBus.send(SystemEvent(EventSource.FRAGMENT, EventType.METADATA_UPDATE))
+
+				// ...and what the app was opened for can be played now
+				pendingRequest?.let {
+					pendingRequest = null
+					it()
+				}
 			}
 			else -> {
 				permissionRequest.launch(DISK_PERMISSION)
 			}
 		}
 	}
+
+	// region what another app asked for (see MainActivity.handleIntent)
+
+	/** Plays what was opened from another app ("open with" in a file manager, a download, an attachment in a messenger...) */
+	fun open(uri: Uri) = request {
+		val context = requireContext().applicationContext
+
+		// (the content is read, and it may even be copied over: not something for the main thread)
+		Moirai.BG.post {
+			val path = OpenedTrack.resolve(context, uri)
+
+			Moirai.MAIN.post {
+				if (path != null) play(SystemEvent(EventSource.INTENT, EventType.PLAY_ITEM, path))
+				else Toast.makeText(context, context.getString(R.string.cantPlay, uri.lastPathSegment ?: uri.toString()), Toast.LENGTH_SHORT).show()
+			}
+		}
+	}
+
+	/** Plays what was asked for by name ("play <something> on LyricsPlayer", said to an assistant) */
+	fun search(query: String) = request {
+		play(SystemEvent(EventSource.INTENT, EventType.PLAY_SEARCH, query))
+	}
+
+	// nothing can be played before the storage permission is granted (there's no service yet, either): initialize() gets back to it
+	private fun request(request: () -> Unit) {
+		if (appBarManager == null) pendingRequest = request
+		else request()
+	}
+
+	// (the lyrics of what's playing may be in the middle of being worked on)
+	private fun play(event: SystemEvent) {
+		val proceed = { PlaybackManager.start(State.applicationContext, event) }
+
+		val lyrics = lyricsManager
+		if (lyrics != null) lyrics.guardTrackChange(proceed) else proceed()
+	}
+
+	// endregion
 
 	// back peels off whatever is on top: the settings sheet, the lyrics (their modes first), select/search mode, and then it's up the directory tree
 	private fun onBackPressed() {

@@ -102,4 +102,55 @@ class LibraryNavigatorTest {
 
 		assertEquals(library.allTracks, visited)
 	}
+
+	// region find (a voice search: "play <something>")
+
+	private fun find(query: String) = navigator.find(library.root, query)?.absolutePath
+
+	@Test
+	fun `a track is found by its name`() {
+		assertEquals(library.bonus, find("bonus"))
+		assertEquals(library.loose, find("Loose!")) // the case, and the punctuation don't matter
+	}
+
+	@Test
+	fun `a directory is found by its name, and it's played from its first track`() {
+		assertEquals(library.a21, find("album 2"))
+		assertEquals(library.a11, find("artist a")) // the first track of its subtree
+		assertEquals(library.b1, find("artist b")) // skips the empty directory
+	}
+
+	@Test
+	fun `the directories above tell the like-named apart`() {
+		assertEquals(library.a12, find("02")) // there's only one of those
+		assertEquals(library.a21, find("01 album 2"))
+		assertEquals(library.a11, find("album 1 01"))
+	}
+
+	@Test
+	fun `of the equally good matches, the first one in explorer order wins`() {
+		assertEquals(library.a11, find("01"))
+		assertEquals(library.a11, find("album")) // "Album 1"
+	}
+
+	@Test
+	fun `nothing is found when nothing goes by that name`() {
+		assertNull(find("no such thing"))
+		assertNull(find(""))
+		assertNull(find(" ?! "))
+		assertNull(find("empty")) // a directory that has nothing to play
+		assertNull(find("notes")) // not a track
+	}
+
+	@Test
+	fun `words are letters and digits, in any language`() {
+		assertEquals(setOf("01", "bohemian", "rhapsody"), LibraryNavigator.wordsOf("01 - Bohemian_Rhapsody"))
+		assertEquals(setOf("кино", "группа", "крови"), LibraryNavigator.wordsOf("Кино — Группа крови"))
+		assertEquals(emptySet<String>(), LibraryNavigator.wordsOf(" - "))
+
+		val track = library.file("Кино/Группа крови/03 - Группа крови.mp3")
+		assertEquals(track, find("группа крови кино"))
+	}
+
+	// endregion
 }

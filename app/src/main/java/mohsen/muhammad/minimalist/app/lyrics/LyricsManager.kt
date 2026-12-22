@@ -281,7 +281,7 @@ class LyricsManager(
 
         when (data.type) {
             // the user picked something to play, so they get to see its lyrics (as opposed to tracks that just follow one another)
-            EventType.PLAY_ITEM -> if (data.source == EventSource.EXPLORER) requestLyricsPage(data.extras)
+            EventType.PLAY_ITEM -> if (data.source == EventSource.EXPLORER || data.source == EventSource.INTENT) requestLyricsPage(data.extras)
             EventType.PLAY_SELECTED -> requestLyricsPage(State.playlist.getTrackByIndex(0))
 
             EventType.TRACK_CHANGE, EventType.METADATA_UPDATE -> {

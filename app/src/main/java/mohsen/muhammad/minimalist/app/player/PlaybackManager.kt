@@ -1,7 +1,6 @@
 package mohsen.muhammad.minimalist.app.player
 
 import android.annotation.SuppressLint
-import android.app.Service
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -12,11 +11,15 @@ import android.media.AudioManager
 import android.media.MediaPlayer
 import android.media.audiofx.AudioEffect
 import android.os.Build
-import android.os.IBinder
+import android.os.Bundle
 import android.os.PowerManager
+import android.support.v4.media.MediaBrowserCompat
 import android.util.Log
 import android.widget.Toast
 import androidx.core.app.ActivityCompat.startActivityForResult
+import androidx.core.app.ServiceCompat
+import androidx.core.content.ContextCompat
+import androidx.media.MediaBrowserServiceCompat
 import mohsen.muhammad.minimalist.R
 import mohsen.muhammad.minimalist.core.Moirai
 import mohsen.muhammad.minimalist.core.evt.EventBus
@@ -31,18 +34,24 @@ import mohsen.muhammad.minimalist.data.EventType
 import mohsen.muhammad.minimalist.data.Playlist
 import mohsen.muhammad.minimalist.data.State
 import mohsen.muhammad.minimalist.data.SystemEvent
+import mohsen.muhammad.minimalist.data.files.OpenedTrack
 import mohsen.muhammad.minimalist.data.files.getNextChapter
 import mohsen.muhammad.minimalist.data.files.getPrevChapter
 import java.io.File
+import java.util.ArrayDeque
 
 
 /**
  * Created by muhammad.mohsen on 11/3/2018.
  * A foreground service that's actually responsible for playing the music
+ *
+ * It's also what the player is to everything that controls it from the outside (a car, a headset, a watch, the system's media controls):
+ * a media browser service, through which they get to the media session, and look around the library (see MediaLibrary).
+ * Those may be the ones to start it: a media button does when the player isn't running (see MediaButtonReceiver in the manifest).
  */
 
 class PlaybackManager :
-	Service(),
+	MediaBrowserServiceCompat(),
 	EventBus.Subscriber,
 	MediaPlayer.OnCompletionListener,
 	AudioManager.OnAudioFocusChangeListener // audio focus loss
@@ -76,7 +85,22 @@ class PlaybackManager :
 		}
 	}
 
+	private var started = false // as opposed to only being bound to (by something that's looking around the library)
 	private var foregrounded = false
+
+	// The UI's service lives for as long as the UI's task does (see onTaskRemoved). Without the UI (it was a headset, or a car that started the player),
+	// nobody's there to close it...so it closes itself once nothing has been playing for a while. A media button starts it again, right where it left off.
+	private val idleStop = Runnable {
+		if (isIdle) stop()
+	}
+	private val isIdle: Boolean
+		get() = started && !hasUi && !resumeOnFocusGain && !(prepared && player.isPlayingSafe)
+
+	private val hasUi: Boolean
+		get() = State.activity.get()?.isDestroyed == false
+
+	// the requests for the track that playback would pick up from, which are waiting for its metadata to be read (see onLoadChildren)
+	private val pendingRecentResults = ArrayList<Result<MutableList<MediaBrowserCompat.MediaItem>>>()
 
 	override fun onCreate() {
 		super.onCreate()
@@ -102,18 +126,24 @@ class PlaybackManager :
 				prepared = false
 				sendSeekUpdates(false)
 				EventBus.send(SystemEvent(EVENT_SOURCE, EventType.PAUSE))
+				scheduleIdleStop()
 				true
 			}
 		}
 
 		audioFocusHandler = AudioFocusHandler(this, this) // audio focus loss
 		sessionManager = MediaSessionManager(applicationContext)
+		sessionToken = sessionManager.token // (for the media browsers)
 		notificationManager = MediaNotificationManager(applicationContext, sessionManager.token)
 
 		restoreState()
 	}
 
 	override fun onDestroy() {
+		Moirai.MAIN.removeCallbacks(idleStop)
+		pendingRecentResults.clear()
+		notificationManager.deactivate()
+
 		sendSeekUpdates(false)
 		if (prepared) State.Track.seek = player.currentPositionSafe
 		State.Track.persistSeek()
@@ -133,8 +163,61 @@ class PlaybackManager :
 	}
 
 	override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+		started = true
+		notificationManager.activate()
 		startForegroundSafe()
+
+		// it's a media button that the service was started for (a headset, a car): the session knows what to do about it
+		if (intent?.action == Intent.ACTION_MEDIA_BUTTON) sessionManager.handleMediaButton(intent)
+
+		handlePendingEvents() // what the UI asked for before the service was there to hear it
+		scheduleIdleStop()
+
 		return super.onStartCommand(intent, flags, startId)
+	}
+
+	private fun handlePendingEvents() {
+		while (true) EventBus.send(pendingEvents.poll() ?: break)
+	}
+
+	// Playback needs a service that's there to stay (started, and in the foreground)...which isn't the case when something was only looking around
+	// the library through it (a car that now asks for a track), or when it couldn't be put in the foreground back when it was started
+	private fun ensureStarted() {
+		if (!started) {
+			try {
+				ContextCompat.startForegroundService(this, Intent(this, PlaybackManager::class.java))
+				started = true
+				notificationManager.activate()
+
+			} catch (e: Exception) { // not allowed from the background, unless it's in response to a media button, or a media controller...which it should be
+				Log.e(TAG, "ensureStarted", e)
+				return
+			}
+		}
+		startForegroundSafe()
+	}
+
+	// The UI was closed (swiped away from the recents), and the player goes with it.
+	// (it's done here, as opposed to "stopWithTask" in the manifest: that one leaves a service that something is still bound to playing, with nothing to close it)
+	override fun onTaskRemoved(rootIntent: Intent?) {
+		stopPlayback(abandonFocus = true)
+		stop()
+	}
+
+	private fun scheduleIdleStop() {
+		Moirai.MAIN.removeCallbacks(idleStop)
+		if (isIdle) Moirai.MAIN.postDelayed(idleStop, IDLE_STOP_DELAY)
+	}
+
+	// (what's bound to the service keeps it around, just not in the foreground, and without the notification)
+	private fun stop() {
+		started = false
+		foregrounded = false
+		Moirai.MAIN.removeCallbacks(idleStop)
+
+		ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+		notificationManager.deactivate()
+		stopSelf()
 	}
 
 	// will be called from the fragment onStart to ensure that it's always started
@@ -243,6 +326,7 @@ class PlaybackManager :
 
 		resumeOnFocusGain = false
 		registerNoisyReceiver() // headphone removal
+		ensureStarted()
 
 		applyPlaybackSpeed() // the speed is forgotten whenever a new track is loaded
 		player.playPause(true)
@@ -250,6 +334,7 @@ class PlaybackManager :
 		sendSeekUpdates(true)
 
 		EventBus.send(SystemEvent(EVENT_SOURCE, EventType.PLAY))
+		scheduleIdleStop()
 	}
 
 	private fun stopPlayback(abandonFocus: Boolean) {
@@ -269,17 +354,55 @@ class PlaybackManager :
 
 		EventBus.send(SystemEvent(EVENT_SOURCE, EventType.SEEK_UPDATE))
 		EventBus.send(SystemEvent(EVENT_SOURCE, EventType.PAUSE))
+		scheduleIdleStop()
 	}
 
 	private fun playPause(play: Boolean) {
 		if (play) {
 			// the track of the previous session may have failed to load (e.g. the SD card wasn't mounted yet)
 			if (!prepared && State.Track.exists) restoreState()
+
+			// nothing to pick up from (nothing was ever played, or it's gone): the library is played from the top
+			if (!prepared && !State.Track.exists) {
+				val first = MediaLibrary.firstTrack()
+				if (first != null) {
+					playTrack(first)
+					return
+				}
+			}
+
 			startPlayback()
 
 		} else {
 			stopPlayback(abandonFocus = true)
 		}
+	}
+
+	// "play <something>", as heard by an assistant: the track (or the directory) that goes by that name is played.
+	// When there's no such thing (or nothing in particular was asked for: "play some music"), playback picks up from where it was
+	private fun playFromSearch(query: String) {
+		Moirai.BG.post {
+			val track = if (query.isBlank()) null else MediaLibrary.find(query)
+
+			Moirai.MAIN.post main@{
+				if (instance !== this) return@main // the service is gone
+
+				if (track != null) playTrack(track)
+				else if (!player.isPlayingSafe) playPause(true)
+			}
+		}
+	}
+
+	// what was opened from another app is where the explorer goes (as if the user went there, and picked it)
+	private fun showInExplorer(path: String) {
+		val directory = File(path).parentFile ?: return
+
+		if (OpenedTrack.isCopy(this, path)) return // (that one isn't anywhere the explorer goes)
+		if (State.isSelectModeActive || State.isSearchModeActive) return // don't pull the rug from under the user
+		if (State.currentDirectory.absolutePath == directory.absolutePath) return
+
+		State.currentDirectory = directory
+		EventBus.send(SystemEvent(EVENT_SOURCE, EventType.DIR_CHANGE))
 	}
 
 	private fun registerNoisyReceiver() {
@@ -416,6 +539,7 @@ class PlaybackManager :
 				val wasPlaying = player.isPlayingSafe
 				stopPlayback(abandonFocus = false) // keep the request, otherwise we won't be told when the focus is back
 				resumeOnFocusGain = wasPlaying
+				scheduleIdleStop() // (not while it's waiting to pick the playback up again)
 			}
 			else -> stopPlayback(abandonFocus = true)
 		}
@@ -442,11 +566,18 @@ class PlaybackManager :
 
 	// event bus handler
 	override fun receive(data: EventBus.EventData) {
-		if (data !is SystemEvent || data.source == EVENT_SOURCE) return
+		if (data !is SystemEvent) return
+
+		if (data.type == EventType.METADATA_UPDATE) sendRecentResults()
+		if (data.source == EVENT_SOURCE) return
 
 		when (data.type) {
-			EventType.APP_FOREGROUNDED -> startForegroundSafe()
-			EventType.PLAY_ITEM -> playTrack(data.extras)
+			EventType.APP_FOREGROUNDED -> if (started) startForegroundSafe()
+			EventType.PLAY_ITEM -> {
+				playTrack(data.extras)
+				if (data.source == EventSource.INTENT) showInExplorer(data.extras)
+			}
+			EventType.PLAY_SEARCH -> playFromSearch(data.extras)
 			EventType.PLAY -> playPause(true)
 			EventType.PAUSE -> playPause(false)
 			EventType.SEEK_UPDATE -> data.extras.toIntOrNull()?.let { updateSeek(it) }
@@ -467,7 +598,51 @@ class PlaybackManager :
 		}
 	}
 
-	override fun onBind(intent: Intent?): IBinder? { return null }
+	// region the library, for what controls the player from the outside (see MediaLibrary)
+
+	override fun onGetRoot(clientPackageName: String, clientUid: Int, rootHints: Bundle?): BrowserRoot? {
+		if (!MediaLibrary.isTrusted(this, clientPackageName, clientUid)) return null // (it's not let in at all)
+
+		// the system's media controls offer to pick the playback up when the player isn't running (e.g. after a restart)
+		if (rootHints?.getBoolean(BrowserRoot.EXTRA_RECENT) == true) {
+			return BrowserRoot(MediaLibrary.RECENT_ROOT, Bundle().apply { putBoolean(BrowserRoot.EXTRA_RECENT, true) })
+		}
+
+		return BrowserRoot(MediaLibrary.ROOT, null)
+	}
+
+	override fun onLoadChildren(parentId: String, result: Result<MutableList<MediaBrowserCompat.MediaItem>>) {
+		when (parentId) {
+			MediaLibrary.RECENT_ROOT -> {
+				// (a service that was just created is still reading the tags, and the album art of the track)
+				if (State.Track.isLoaded || !State.Track.exists) {
+					result.sendResult(MediaLibrary.recent())
+
+				} else {
+					result.detach()
+					pendingRecentResults.add(result)
+				}
+			}
+
+			else -> {
+				result.detach()
+				Moirai.BG.post {
+					val children = MediaLibrary.children(parentId)
+					Moirai.MAIN.post { result.sendResult(children) }
+				}
+			}
+		}
+	}
+
+	private fun sendRecentResults() {
+		if (pendingRecentResults.isEmpty()) return
+
+		val recent = MediaLibrary.recent()
+		pendingRecentResults.forEach { it.sendResult(ArrayList(recent)) }
+		pendingRecentResults.clear()
+	}
+
+	// endregion
 
 	companion object {
 		private const val TAG = "PlaybackManager"
@@ -476,8 +651,29 @@ class PlaybackManager :
 		private const val SEEK_PERSIST_TICKS = 10 // the seek is saved every 10 seconds during playback (and whenever playback stops)
 		private const val ON_COMPLETION_THRESHOLD = 1000L
 		private const val MAX_SKIPS = 5
+		private const val IDLE_STOP_DELAY = 10 * 60 * 1000L // how long a player that nothing but a headset/car is using stays around with nothing playing
 
 		private var instance: PlaybackManager? = null
+
+		// what the UI asked for before the service was there to hear it (see start)
+		private val pendingEvents = ArrayDeque<SystemEvent>()
+
+		/**
+		 * Starts the service for the UI.
+		 * An event that's sent to a service that's still starting is lost. So what's asked of it right away (e.g. to play what was opened
+		 * from another app) is given here, and it's handled as soon as the service is up (or right away, when it already is)
+		 */
+		fun start(context: Context, event: SystemEvent? = null) {
+			if (event != null) pendingEvents.add(event)
+
+			try {
+				ContextCompat.startForegroundService(context, Intent(context, PlaybackManager::class.java))
+
+			} catch (e: Exception) { // the app isn't in the foreground anymore (it took a while to get here)
+				Log.e(TAG, "start", e)
+				instance?.handlePendingEvents() ?: pendingEvents.clear()
+			}
+		}
 
 		val isPlaying: Boolean
 			get() = instance?.let { it.prepared && it.player.isPlayingSafe } ?: false

@@ -34,19 +34,54 @@
 			tools:ignore="LockedOrientationActivity"
 			>
 
+			<!-- the launcher...and what the system looks for when it's after "the music player" -->
 			<intent-filter>
 				<action android:name="android.intent.action.MAIN" />
+				<action android:name="android.intent.action.MUSIC_PLAYER" />
+				<category android:name="android.intent.category.DEFAULT" />
 				<category android:name="android.intent.category.LAUNCHER" />
+				<category android:name="android.intent.category.APP_MUSIC" />
 			</intent-filter>
 
+			<!-- "open with": audio files from a file manager, a browser's downloads, a messenger, etc. (see OpenedTrack) -->
+			<!-- (without the DEFAULT category, and the kind of data, the system never offers the app for anything) -->
 			<intent-filter>
 				<action android:name="android.intent.action.VIEW" />
+				<category android:name="android.intent.category.DEFAULT" />
+				<data android:scheme="content" />
+				<data android:scheme="file" />
+				<data android:mimeType="audio/*" />
+				<data android:mimeType="application/ogg" />
+				<data android:mimeType="application/x-ogg" />
+			</intent-filter>
+
+			<!-- "play <something> on LyricsPlayer", as heard by an assistant -->
+			<intent-filter>
+				<action android:name="android.media.action.MEDIA_PLAY_FROM_SEARCH" />
+				<category android:name="android.intent.category.DEFAULT" />
 			</intent-filter>
 
 		</activity>
 
 		<!-- Playback Service -->
-		<service android:name=".app.player.PlaybackManager" android:stopWithTask="true" android:exported="false" android:foregroundServiceType="mediaPlayback" />
+		<!-- It's exported for the things that control the player from the outside: a car, a headset, a watch, the system's media controls -->
+		<!-- (they browse the library through it, and it's what a media button starts when the player isn't running) -->
+		<!-- It still stops when the app is swiped away from the recents: the service sees to that itself (see PlaybackManager.onTaskRemoved) -->
+		<service android:name=".app.player.PlaybackManager" android:stopWithTask="false" android:exported="true" android:foregroundServiceType="mediaPlayback">
+			<intent-filter>
+				<action android:name="android.media.browse.MediaBrowserService" />
+			</intent-filter>
+			<intent-filter>
+				<action android:name="android.intent.action.MEDIA_BUTTON" />
+			</intent-filter>
+		</service>
+
+		<!-- The media buttons (of a headset, a car) when the player isn't running: the system sends them here, and they're passed on to the service -->
+		<receiver android:name="androidx.media.session.MediaButtonReceiver" android:exported="true">
+			<intent-filter>
+				<action android:name="android.intent.action.MEDIA_BUTTON" />
+			</intent-filter>
+		</receiver>
 
 		<!-- For the life of me I can't know why registering this receiver dynamically doesn't work!!! -->
 		<receiver android:name=".app.player.MediaNotificationManager$NotificationActionHandler" />
